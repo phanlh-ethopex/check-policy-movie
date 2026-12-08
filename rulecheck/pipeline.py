@@ -29,6 +29,14 @@ from . import subtitles as SUB
 from .store import Store
 
 log = logging.getLogger("pipeline")
+
+
+def _rm(path):
+    """Xóa file tạm; trên Windows file còn bị luồng khác mở thì bỏ qua thay vì làm sập cả lô."""
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError as e:
+        log.warning("Không xóa được %s (bỏ qua): %s", path, e)
 _pf = None
 _pf_lock = threading.Lock()
 
@@ -147,7 +155,7 @@ def process_episode(e, ed: Path, got):
     if segs is None:  # không có phụ đề -> Whisper
         audio = F.extract_audio(video, ed, e.start, e.end)
     if video and not shared and not C.KEEP_RAW:
-        video.unlink(missing_ok=True)  # đã có khung + âm thanh -> xóa video ngay, đỡ chiếm ổ đĩa
+        _rm(video)  # đã có khung + âm thanh -> xóa video ngay, đỡ chiếm ổ đĩa
     if segs is None:
         segs, source = pf.transcribe(audio), "whisper"
     for s in segs:  # đưa mốc lời thoại về thời gian của video gốc
@@ -167,10 +175,10 @@ def process_episode(e, ed: Path, got):
     (ed / "payload.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
     if not C.KEEP_RAW:
         if video and not shared:
-            video.unlink(missing_ok=True)
+            _rm(video)
         shutil.rmtree(ed / "frames", ignore_errors=True)
         if audio:
-            Path(audio).unlink(missing_ok=True)
+            _rm(Path(audio))
     log.info("  Tập %s: %d frame -> %d sau lọc trùng, %d gắn cờ -> %d lưới 4x4 + %d lưới 6x6, lời thoại: %s",
              e.ep, len(frames), len(kept), len(flagged), len(fg), len(cg), source)
     return payload
@@ -222,7 +230,7 @@ def prepare_movie(row, url=None, meta=None, free=None, on_episode=None):
                 return man  # không ghi manifest dở dang: lần chạy đủ sau sẽ chuẩn bị nốt
     finally:
         if not C.KEEP_RAW:
-            (wd / "source.mp4").unlink(missing_ok=True)  # video gốc YouTube
+            _rm(wd / "source.mp4")  # video gốc YouTube
     wd.mkdir(parents=True, exist_ok=True)
     mp.write_text(json.dumps(man, ensure_ascii=False, indent=1), encoding="utf-8")
     return man
@@ -285,7 +293,7 @@ def _drop_video(r):
     """Xóa video của 1 tập đã tải nhưng sẽ không xử lý (không đụng file YouTube dùng chung)."""
     v = r.get("video") if isinstance(r, dict) else None
     if v and not C.KEEP_RAW and Path(v).name == "ep.mp4":
-        Path(v).unlink(missing_ok=True)
+        _rm(Path(v))
 
 
 def run_stream(targets, store):
@@ -402,10 +410,10 @@ def run_stream(targets, store):
                 for f in futs.values():
                     cancel(f)
                 if not C.KEEP_RAW:
-                    (wd / "source.mp4").unlink(missing_ok=True)
+                    _rm(wd / "source.mp4")
                     for v in wd.glob("ep*/ep.mp4"):  # tập tải trước nhưng không xử lý (phim dừng sớm)
                         if not (v.parent / "payload.json").exists():
-                            v.unlink(missing_ok=True)
+                            _rm(v)
 
     drivers = ThreadPoolExecutor(max_workers=max(1, min(len(targets), C.MOVIES_IN_FLIGHT)),
                                  thread_name_prefix="phim")
@@ -437,7 +445,7 @@ def run_waves(targets, store, pmap):
 
     def cleanup(st):
         if not C.KEEP_RAW:
-            (Path(C.WORK_DIR) / f"r{st['man']['row']}" / "source.mp4").unlink(missing_ok=True)
+            _rm(Path(C.WORK_DIR) / f"r{st['man']['row']}" / "source.mp4")
 
     states = [s for s in pmap(start, targets) if s]
     active, wave = list(states), 0
