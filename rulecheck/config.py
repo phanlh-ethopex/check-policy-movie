@@ -64,6 +64,8 @@ DISABLE_PREFILTER = _b("DISABLE_PREFILTER", False)
 CLIP_MODEL = os.getenv("CLIP_MODEL", "openai/clip-vit-base-patch32")
 CLIP_THRESHOLD = _f("CLIP_THRESHOLD", 0.55)  # 0.30 gắn cờ ~50% frame phim thường; 0.55 ~15%
 CLIP_DEVICE = os.getenv("CLIP_DEVICE", "auto")      # auto = GPU Mac (mps) nếu có, không thì cpu
+                                                    # ov:GPU / ov:CPU = qua OpenVINO (máy Intel, cần pip install openvino)
+CLIP_OV_PRECISION = os.getenv("CLIP_OV_PRECISION", "")  # "f32" để khớp torch tuyệt đối; trống = mặc định thiết bị
 NUDE_COREML = _b("NUDE_COREML", True)               # NudeNet chạy qua Core ML (Neural Engine/GPU), đỡ CPU
 WHISPER_BACKEND = os.getenv("WHISPER_BACKEND", "faster")  # faster = CPU | mlx = GPU Apple | hybrid = GPU rảnh thì GPU, không thì CPU
 MLX_WHISPER_MODEL = os.getenv("MLX_WHISPER_MODEL", "mlx-community/whisper-small-mlx")

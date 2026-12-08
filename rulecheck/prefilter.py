@@ -78,8 +78,11 @@ class Prefilter:
         dev = C.CLIP_DEVICE
         if dev == "auto":
             dev = "mps" if torch.backends.mps.is_available() else "cpu"
+        ov_dev = dev.split(":", 1)[1].upper() if dev.lower().startswith("ov:") else None
+        dev = "cpu" if ov_dev else dev
         self.dev = dev
         self.clip = CLIPModel.from_pretrained(C.CLIP_MODEL).eval().to(dev)
+        self._ov = self._load_ov_vision(ov_dev) if ov_dev else None
         self.proc = CLIPProcessor.from_pretrained(C.CLIP_MODEL)
         self.prompts, self.prompt_cat = [], []
         for cat, ps in CLIP_RISK.items():
@@ -88,6 +91,36 @@ class Prefilter:
         with torch.no_grad():
             t = self.proc(text=self.prompts, return_tensors="pt", padding=True).to(dev)
             self.text_emb = F.normalize(self.clip.get_text_features(**t), dim=-1)
+
+    def _load_ov_vision(self, device):
+        """CLIP_DEVICE=ov:GPU / ov:CPU: phần ảnh của CLIP chạy qua OpenVINO (iGPU Intel hoặc CPU),
+        đỡ CPU trên máy không có GPU dùng được với torch. Lỗi thì quay về torch CPU."""
+        try:
+            import openvino as ov
+            torch = self._torch
+
+            class _Vision(torch.nn.Module):
+                def __init__(s, m):
+                    super().__init__(); s.m = m
+
+                def forward(s, x):
+                    return s.m.get_image_features(pixel_values=x)
+
+            with torch.no_grad():
+                m = ov.convert_model(_Vision(self.clip), example_input=torch.zeros(2, 3, 224, 224),
+                                     input=[(-1, 3, 224, 224)])
+            cfg = {"PERFORMANCE_HINT": "THROUGHPUT"}
+            if device == "CPU":
+                cfg["INFERENCE_NUM_THREADS"] = C.threads_per_worker()
+                cfg["PERFORMANCE_HINT"] = "LATENCY"
+            if C.CLIP_OV_PRECISION:
+                cfg["INFERENCE_PRECISION_HINT"] = C.CLIP_OV_PRECISION
+            cm = ov.Core().compile_model(m, device, cfg)
+            log.info("CLIP chạy qua OpenVINO trên %s", device)
+            return cm
+        except Exception as e:
+            log.warning("OpenVINO cho CLIP không dùng được (%s) -> dùng torch CPU", e)
+            return None
 
     def _load_keywords(self):
         p = Path(C.KEYWORDS_FILE)
@@ -112,9 +145,14 @@ class Prefilter:
             ims = [Image.open(p).convert("RGB") for p in paths[i:i + 32]]
             with torch.no_grad():
                 x = self.proc(images=ims, return_tensors="pt")["pixel_values"].to(self.dev)
-                with self._mps_lock():
-                    img = F.normalize(self.clip.get_image_features(pixel_values=x), dim=-1)
-                    probs = (100 * img @ self.text_emb.T).softmax(-1).cpu()
+                if self._ov is not None:  # mỗi lượt 1 infer request riêng -> an toàn khi nhiều luồng
+                    feats = torch.from_numpy(self._ov.create_infer_request().infer([x.numpy()])[0])
+                    img = F.normalize(feats, dim=-1)
+                    probs = (100 * img @ self.text_emb.T).softmax(-1)
+                else:
+                    with self._mps_lock():
+                        img = F.normalize(self.clip.get_image_features(pixel_values=x), dim=-1)
+                        probs = (100 * img @ self.text_emb.T).softmax(-1).cpu()
             for row in probs.tolist():
                 s = Counter()
                 for p, cat in zip(row, self.prompt_cat):
