@@ -10,3 +10,4 @@ transformers<5        # 5.x: get_image_features trả object, CLIP lỗi
 torch
 faster-whisper
 av<16                 # av 16+ bỏ metadata_errors, faster-whisper 1.2 lỗi
+openvino; sys_platform == "win32"  # CLIP_DEVICE=ov:GPU trên máy Intel (Windows)
