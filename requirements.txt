@@ -6,6 +6,7 @@ google-auth
 python-dotenv
 # Bước 4 – lọc sơ bộ cục bộ (tùy chọn, thiếu cái nào thì bỏ qua cái đó)
 nudenet>=3.0
-transformers
+transformers<5        # 5.x: get_image_features trả object, CLIP lỗi
 torch
 faster-whisper
+av<16                 # av 16+ bỏ metadata_errors, faster-whisper 1.2 lỗi
