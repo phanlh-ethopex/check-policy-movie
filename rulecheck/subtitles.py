@@ -76,7 +76,7 @@ def _youtube_subs(url, movie_dir: Path):
     subprocess.run(ytdlp_cmd() + ["--skip-download", "--write-subs", "--write-auto-subs",
                                   "--sub-langs", C.YT_SUB_LANGS, "--sub-format", "json3",
                                   "-q", "--no-warnings", "-o", str(out), url],
-                   capture_output=True, text=True, timeout=180)
+                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
     files = sorted(movie_dir.glob("yt_subs*.json3"))
     # ưu tiên theo thứ tự trong YT_SUB_LANGS
     order = C.YT_SUB_LANGS.split(",")

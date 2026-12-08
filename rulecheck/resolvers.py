@@ -593,7 +593,8 @@ def _segments(duration, chapters):
 def youtube(url, limit=None):
     """Video đơn (YouTube, Dailymotion... - mọi trang yt-dlp hỗ trợ): 1 video = cả phim.
     Mỗi chương (hoặc đoạn ≤5 phút) là 1 "tập"; mốc thời gian giữ theo video gốc."""
-    r = subprocess.run(ytdlp_cmd() + ["-J", url], capture_output=True, text=True, timeout=180)
+    r = subprocess.run(ytdlp_cmd() + ["-J", url], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=180)
     if r.returncode != 0:
         msg = r.stderr.strip().splitlines()[-1][:300] if r.stderr.strip() else "?"
         dead = ("Private video", "Video unavailable", "Not found", "Access forbidden",

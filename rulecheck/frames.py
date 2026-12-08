@@ -57,7 +57,7 @@ def _download_youtube_locked(url, out: Path) -> Path:
                                       "--merge-output-format", "mp4",
                                       "--ffmpeg-location", ff or "ffmpeg", "-q", "--no-warnings",
                                       "-o", str(tmp), url],
-                       capture_output=True, text=True, timeout=3600)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
     if r.returncode != 0:
         msg = (r.stderr.strip().splitlines() or ["?"])[-1]
         if "403" in msg:
