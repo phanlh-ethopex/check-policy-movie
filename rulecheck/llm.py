@@ -134,7 +134,10 @@ def stops_movie(r):
 
 def needs_escalation(r):
     """Chuyển Sonnet khi Haiku chưa chắc về một loại vi phạm mà tập chưa có phát hiện clear.
-    Chưa chắc về loại đã có rồi thì không đổi kết quả cột G -> không tốn thêm tiền."""
+    Chưa chắc về loại đã có rồi thì không đổi kết quả cột G -> không tốn thêm tiền.
+    HAIKU_ONLY: không bao giờ chuyển; phần "chưa chắc" bị bỏ qua (xem config.HAIKU_ONLY)."""
+    if C.HAIKU_ONLY:
+        return False
     if C.ESCALATE_ON_FINDINGS and clear_findings(r):
         return True
     if not r.get("uncertain"):

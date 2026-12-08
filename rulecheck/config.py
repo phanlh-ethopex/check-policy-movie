@@ -85,7 +85,10 @@ CONFIRM_COLS, CONFIRM_ROWS, CONFIRM_TILE_W = 6, 6, _i("CONFIRM_TILE_W", 146)  # 
 MODEL_SCREEN = os.getenv("MODEL_SCREEN", "claude-haiku-5-5")
 MODEL_ESCALATE = os.getenv("MODEL_ESCALATE", "claude-sonnet-5-5")
 ESCALATE_SYNC = _b("ESCALATE_SYNC", True)  # chế độ batch: Sonnet (ít tập) gọi trực tiếp, khỏi chờ thêm 1 lượt batch
-ESCALATE_ON_FINDINGS = _b("ESCALATE_ON_FINDINGS", False)  # True = cho Sonnet xác nhận mọi phát hiện
+HAIKU_ONLY = _b("HAIKU_ONLY", False)  # True = Haiku kết luận luôn, không chuyển Sonnet, không ra NEED_REVIEW:
+                                      # tập Haiku "chưa chắc" coi như không vi phạm -> phim không có vi phạm rõ = safe;
+                                      # chưa chắc Sexual nhưng có violent rõ -> medium (chọn mức nhẹ hơn)
+ESCALATE_ON_FINDINGS =_b("ESCALATE_ON_FINDINGS", False)  # True = cho Sonnet xác nhận mọi phát hiện
 MAX_TOKENS = _i("MAX_TOKENS", 2000)                     # Haiku, thinking tắt (800 bị cắt khi nhiều phát hiện)
 ESCALATE_MAX_TOKENS = _i("ESCALATE_MAX_TOKENS", 4000)   # Sonnet, gồm cả token suy nghĩ
 ESCALATE_EFFORT = os.getenv("ESCALATE_EFFORT", "low")   # low | medium | high
