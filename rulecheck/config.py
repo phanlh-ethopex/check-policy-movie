@@ -1,0 +1,92 @@
+"""Cấu hình chung. Mọi giá trị có thể ghi đè bằng biến môi trường hoặc file .env."""
+import os
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+
+def _i(k, d): return int(os.getenv(k, d))
+def _f(k, d): return float(os.getenv(k, d))
+def _b(k, d): return str(os.getenv(k, d)).lower() in ("1", "true", "yes")
+
+
+# --- Ethopex ---
+ETHOPEX_TOKEN = os.getenv("ETHOPEX_TOKEN", "")
+ETHOPEX_API = os.getenv("ETHOPEX_API", "https://api.ethopex.dev")          # danh sách phim campaign
+MULTI_API = os.getenv("MULTI_API", "https://api-multi-be.ethopex.dev")     # đẩy policy review
+
+# --- Google Sheets / lưu trữ ---
+SHEET_ID = os.getenv("SHEET_ID", "")
+SHEET_TAB = os.getenv("SHEET_TAB", "Trang tính2")
+GOOGLE_SA_JSON = os.getenv("GOOGLE_SA_JSON", "service_account.json")
+DB_PATH = os.getenv("DB_PATH", "trangtinh2_pipeline.db")
+WORK_DIR = os.getenv("WORK_DIR", "work")
+YTDLP_COOKIES = os.getenv("YTDLP_COOKIES", "secrets/yt_cookies.txt")  # cookie YouTube của chính người dùng (xuất từ Chrome); không có file thì bỏ qua
+KEEP_RAW = _b("KEEP_RAW", False)          # giữ lại mp4/frame gốc sau khi đã tạo lưới
+DEFAULT_BATCH = _b("DEFAULT_BATCH", True)                  # mặc định dùng Batch API
+DEFAULT_STOP_ON_FIRST = _b("DEFAULT_STOP_ON_FIRST", True)  # mặc định dừng ở tập vi phạm đầu tiên
+WAVE_SIZE = _i("WAVE_SIZE", 5)             # batch + dừng sớm: số tập TỐI THIỂU mỗi phim/đợt
+MAX_WAVES = _i("MAX_WAVES", 3)             # mỗi phim tối đa bấy nhiêu đợt: phim dài -> mỗi đợt nhiều tập hơn
+                                           # (cỡ đợt = max(WAVE_SIZE, ceil(số tập / MAX_WAVES)); 48 tập -> 16/đợt)
+WORKERS = _i("WORKERS", 5)                 # số luồng xử lý nặng CPU (ghi đè bằng --workers); 5 nhanh hơn 1 ~1,75 lần
+STREAM = _b("STREAM", True)                # batch + dừng sớm: chạy dây chuyền theo từng phim (False = đợt chung kiểu cũ)
+IO_WORKERS = _i("IO_WORKERS", 8)           # số luồng tải video/phụ đề cùng lúc (chờ mạng, không tốn CPU)
+MOVIES_IN_FLIGHT = _i("MOVIES_IN_FLIGHT", 150)  # số phim đang chạy dở cùng lúc (mỗi phim có batch riêng); nhiều -> batch chậm thì máy vẫn có phim khác để xử lý
+
+
+def threads_per_worker():
+    """Chia lõi CPU cho Whisper/CLIP để các luồng không giành nhau."""
+    # tối đa 4: M4 chỉ có 4 lõi hiệu năng cao, dùng thêm lõi tiết kiệm điện lại chậm hơn
+    return max(1, min(4, (os.cpu_count() or 4) // max(1, WORKERS)))
+
+# --- Bước 3: trích frame & lọc trùng ---
+FRAME_INTERVAL = 3                         # đúng quy định: 3 giây / 1 frame
+FRAME_WIDTH = _i("FRAME_WIDTH", 360)
+FFMPEG_HWACCEL = os.getenv("FFMPEG_HWACCEL", "")   # "videotoolbox" = giải mã bằng phần cứng Mac: CPU ~1/4
+                                                   # nhưng chậm hơn ~5 lần -> đo thực tế không nhanh hơn, mặc định tắt
+DOWNLOAD_TIMEOUT = _i("DOWNLOAD_TIMEOUT", 240)  # giây tối đa để tải 1 tập (stream)
+MOVIE_WAVE_TIMEOUT = _i("MOVIE_WAVE_TIMEOUT", 0)  # 0 = tắt: tính cả thời gian xếp hàng CPU nên loại nhầm phim bình thường (lô 0712b); chống treo đã có DOWNLOAD_TIMEOUT + timeout trình duyệt
+YT_MAX_MIN = _i("YT_MAX_MIN", 60)  # video YouTube dài hơn -> bỏ qua (tốn CPU), tổng hợp sau
+YT_RES = _i("YT_RES", 360)                         # YouTube/Dailymotion: tải bản ~360p (đủ cho khung 360px)
+PHASH_THRESHOLD = _i("PHASH_THRESHOLD", 12)  # <=12: cùng cảnh, chỉ khác phụ đề; >=16 đã là cảnh khác (đo trên phim thật)
+
+# --- Trình duyệt chạy ngầm (NetShort) ---
+BROWSER_TABS = _i("BROWSER_TABS", 3)      # số tab mở cùng lúc
+BROWSER_GAP = _f("BROWSER_GAP", 1.5)      # giây tối thiểu giữa 2 lần mở trang (mọi tab)
+
+# --- Bước 4: lọc sơ bộ cục bộ ---
+USE_PLATFORM_SUBS = _b("USE_PLATFORM_SUBS", True)  # có phụ đề rời (My Muse, YouTube) thì khỏi Whisper
+YT_SUB_LANGS = os.getenv("YT_SUB_LANGS", "en-orig,en,.*-orig")  # thứ tự ưu tiên phụ đề YouTube
+DISABLE_PREFILTER = _b("DISABLE_PREFILTER", False)
+CLIP_MODEL = os.getenv("CLIP_MODEL", "openai/clip-vit-base-patch32")
+CLIP_THRESHOLD = _f("CLIP_THRESHOLD", 0.55)  # 0.30 gắn cờ ~50% frame phim thường; 0.55 ~15%
+CLIP_DEVICE = os.getenv("CLIP_DEVICE", "auto")      # auto = GPU Mac (mps) nếu có, không thì cpu
+NUDE_COREML = _b("NUDE_COREML", True)               # NudeNet chạy qua Core ML (Neural Engine/GPU), đỡ CPU
+WHISPER_BACKEND = os.getenv("WHISPER_BACKEND", "faster")  # faster = CPU | mlx = GPU Apple | hybrid = GPU rảnh thì GPU, không thì CPU
+MLX_WHISPER_MODEL = os.getenv("MLX_WHISPER_MODEL", "mlx-community/whisper-small-mlx")
+WHISPER_BEAM = _i("WHISPER_BEAM", 1)       # 1 = giải mã nhanh: ~40% nhanh hơn beam 5, lời thoại giống ~99%
+WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")  # "mps" = GPU Mac (thử nghiệm, nhanh thêm ~15%)
+WHISPER_MODEL = os.getenv("WHISPER_MODEL", "tiny")  # tiny: nhanh nhất, nghe kém hơn base (đổi lấy tốc độ); base/small chính xác hơn
+WHISPER_LANG = os.getenv("WHISPER_LANG") or None
+NEIGHBORS = _i("NEIGHBORS", 1)             # gửi kèm ±N frame quanh frame bị gắn cờ
+KEYWORDS_FILE = os.getenv("KEYWORDS_FILE", "keywords.txt")
+TRANSCRIPT_MAX_CHARS = _i("TRANSCRIPT_MAX_CHARS", 2500)
+
+# --- Bước 5: lưới ảnh (ô dọc 9:16, cạnh dài <= 1568px để không bị resize) ---
+FLAG_COLS, FLAG_ROWS, FLAG_TILE_W = 4, 4, _i("FLAG_TILE_W", 220)            # ~115 token/frame
+CONFIRM_COLS, CONFIRM_ROWS, CONFIRM_TILE_W = 6, 6, _i("CONFIRM_TILE_W", 146)  # ~50 token/frame
+
+# --- Bước 6–8: model ---
+MODEL_SCREEN = os.getenv("MODEL_SCREEN", "claude-haiku-5-5")
+MODEL_ESCALATE = os.getenv("MODEL_ESCALATE", "claude-sonnet-5-5")
+ESCALATE_SYNC = _b("ESCALATE_SYNC", True)  # chế độ batch: Sonnet (ít tập) gọi trực tiếp, khỏi chờ thêm 1 lượt batch
+ESCALATE_ON_FINDINGS = _b("ESCALATE_ON_FINDINGS", False)  # True = cho Sonnet xác nhận mọi phát hiện
+MAX_TOKENS = _i("MAX_TOKENS", 2000)                     # Haiku, thinking tắt (800 bị cắt khi nhiều phát hiện)
+ESCALATE_MAX_TOKENS = _i("ESCALATE_MAX_TOKENS", 4000)   # Sonnet, gồm cả token suy nghĩ
+ESCALATE_EFFORT = os.getenv("ESCALATE_EFFORT", "low")   # low | medium | high
+BATCH_POLL_SEC = _i("BATCH_POLL_SEC", 20)
+API_POLL_RPM = _i("API_POLL_RPM", 20)  # trần số request hỏi trạng thái batch/phút (giới hạn tổ chức 50 request/phút gồm cả gửi batch + Sonnet)
+BATCH_MAX_BYTES = _i("BATCH_MAX_BYTES", 180 * 1024 * 1024)

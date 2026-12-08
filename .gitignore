@@ -1,0 +1,39 @@
+# Bí mật / khóa API
+.env
+.env.*
+!.env.example
+secrets/
+*service_account*.json
+*cookies*.txt
+
+# Môi trường ảo, cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Dữ liệu làm việc: video, khung hình, phụ đề tải về
+work/
+*.mp4
+*.mkv
+*.webm
+*.m4a
+*.mp3
+*.wav
+*.jpg
+*.jpeg
+*.png
+
+# CSDL SQLite, log, kết quả chạy
+*.db
+*.db-*
+*.sqlite*
+*.log
+
+# samples/: chỉ giữ script, bỏ dữ liệu
+samples/*
+!samples/*.py
+
+.DS_Store

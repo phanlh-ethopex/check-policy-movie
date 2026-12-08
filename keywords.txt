@@ -1,0 +1,51 @@
+# Mỗi dòng 1 từ/cụm. Trúng từ khóa => gắn cờ frame quanh câu thoại đó.
+kill you
+i'll kill
+die
+bitch
+slut
+whore
+cripple
+retard
+freak
+trash
+aphrodisiac
+drugged
+take off your clothes
+sleep with me
+abort
+throw the baby
+sell the child
+cut your
+jump off
+con điếc
+đồ què
+thuốc kích dục
+cởi đồ ra
+giết mày
+đi chết đi
+đồ tiện nhân
+# Español
+te mataré
+te voy a matar
+muérete
+perra
+zorra
+puta
+lisiado
+retrasado
+inválido
+afrodisíaco
+drogada
+drogado
+quítate la ropa
+desnúdate
+acuéstate conmigo
+abortar
+aborto
+tirar al bebé
+vender al niño
+córtate
+salta al vacío
+me voy a tirar
+tírate
