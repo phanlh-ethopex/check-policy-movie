@@ -1,6 +1,8 @@
 """Kết nối hệ thống Ethopex.
 
-  fetch: lấy phim đang chạy campaign theo policy (mặc định not_yet) -> CSV input (row=content_id)
+  fetch: lấy phim theo policy (mặc định not_yet) -> CSV input (row=content_id):
+         ưu tiên GET {ETHOPEX_API}/api/v1/campaigns/movie-running, thiếu thì bù từ
+         GET {MULTI_API}/api/v2/contents?content_type_id=1&status=1&policy=...&is_ref=0
   push : đẩy kết quả lên  POST {MULTI_API}/api/v2/movie/policy-reviews/bulk
          body {"items":[{"title","policy_rate","description","reason","score_note"}]} (<=100/lần)
          Backend tìm phim theo TITLE KHỚP CHÍNH XÁC (contents.title, phim gốc) -> phải dùng title
@@ -48,6 +50,67 @@ def fetch_movies(policy="not_yet", limit=10, page_size=50):
             break
         page += 1
     return out[:limit]
+
+
+def iter_contents(policy="not_yet", page_size=50):
+    """Duyệt /api/v2/contents (kho phim chung, không chỉ phim đang chạy campaign)."""
+    page = 1
+    while True:
+        r = requests.get(f"{C.MULTI_API}/api/v2/contents", headers=_headers(), timeout=60,
+                         params={"content_type_id": 1, "page": page, "page_size": page_size,
+                                 "status": 1, "policy": policy, "is_ref": 0})
+        r.raise_for_status()
+        body = r.json()
+        data = body.get("data") or []
+        for d in data:
+            if d.get("policy_rate") == policy:
+                yield {"row": d.get("content_id"), "url": d.get("redirect_url"),
+                       "title": (d.get("title") or "").strip(), "locale": d.get("locale", "")}
+        if not data or page >= ((body.get("meta") or {}).get("total_pages") or page):
+            return
+        page += 1
+
+
+def load_skip_ids(path):
+    """File danh sách content_id bỏ qua (link xấu đã biết): mỗi dòng 1 id, '#' là ghi chú."""
+    import os
+    if not path or not os.path.exists(path):
+        return set()
+    with open(path, encoding="utf-8") as f:
+        return {int(x.split("#")[0]) for x in f if x.split("#")[0].strip()}
+
+
+def fetch_candidates(limit, policy="not_yet", contents=True, skip_ids=(), scanned=()):
+    """Lấy tối đa `limit` phim cần quét: ưu tiên campaign movie-running, thiếu thì bù từ
+    /api/v2/contents (contents=False để tắt). Bỏ trùng content_id, phim đã quét (scanned),
+    id trong skip_ids, phim thiếu link/title và nền tảng resolvers chưa hỗ trợ.
+    -> (movies, stats); mỗi phim có thêm khóa "src" = running | contents."""
+    from collections import Counter
+    from .resolvers import supported
+    skip, out, seen = Counter(), [], set()
+
+    def take(m, src):
+        row = m["row"]
+        why = ("trùng" if row in seen else "link lỗi đã biết" if row in skip_ids
+               else "đã quét" if row in scanned else "thiếu link/title" if not (m["url"] and m["title"])
+               else "nền tảng chưa hỗ trợ" if not supported(m["url"]) else None)
+        if why:
+            skip[why] += 1
+            return
+        seen.add(row)
+        out.append({**m, "src": src})
+
+    for m in fetch_movies(policy, 100000):
+        if len(out) >= limit:
+            break
+        take(m, "running")
+    n_running = len(out)
+    if contents and len(out) < limit:
+        for m in iter_contents(policy):
+            if len(out) >= limit:
+                break
+            take(m, "contents")
+    return out, {"running": n_running, "contents": len(out) - n_running, "skipped": dict(skip)}
 
 
 def write_input(movies, path):

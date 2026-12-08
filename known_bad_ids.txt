@@ -1,0 +1,13 @@
+# content_id có link không quét được (link hỏng, sai, chặn theo vùng...); `fetch` bỏ qua các id này.
+# Mỗi dòng 1 id, sau dấu # là ghi chú.
+49059
+178300
+183089
+198614
+226911
+226912
+226915
+229376   # YouTube chặn theo vùng (VN)
+229437
+229439
+233039

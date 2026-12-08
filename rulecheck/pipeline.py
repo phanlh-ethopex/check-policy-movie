@@ -684,9 +684,15 @@ def main(argv=None):
     sub.add_parser("sync")
     ex = sub.add_parser("export")
     ex.add_argument("-o", "--output", default="results.csv")
-    fe = sub.add_parser("fetch", help="lấy phim từ API campaign Ethopex -> CSV input")
+    fe = sub.add_parser("fetch", help="lấy phim từ Ethopex (campaign running, thiếu thì bù từ contents) -> CSV input")
     fe.add_argument("--policy", default="not_yet")
-    fe.add_argument("--limit", type=int, default=10)
+    fe.add_argument("--limit", type=int, default=10, help="số phim cần lấy")
+    fe.add_argument("--no-contents", action="store_true",
+                    help="chỉ lấy phim campaign running, không bù từ /api/v2/contents")
+    fe.add_argument("--skip-file", default="known_bad_ids.txt",
+                    help="file content_id bỏ qua (link xấu đã biết), mỗi dòng 1 id")
+    fe.add_argument("--include-scanned", action="store_true",
+                    help="lấy cả phim đã có kết quả trong DB (mặc định bỏ)")
     fe.add_argument("-o", "--output", required=True)
     pu = sub.add_parser("push", help="đẩy kết quả lên policy-reviews/bulk (mặc định chỉ xem trước)")
     pu.add_argument("--input", required=True, help="CSV input có cột row,title")
@@ -705,11 +711,16 @@ def main(argv=None):
         return export(store, a.output)
     if a.cmd == "fetch":
         from . import ethopex as E
-        movies = E.fetch_movies(a.policy, a.limit)
+        scanned = set() if a.include_scanned else {
+            r[0] for r in store.db.execute("SELECT row FROM rc_movie")}
+        movies, st = E.fetch_candidates(a.limit, a.policy, contents=not a.no_contents,
+                                        skip_ids=E.load_skip_ids(a.skip_file), scanned=scanned)
         E.write_input(movies, a.output)
         for m in movies:
-            print(f"{m['row']}\t{m['title']}\t{m['url']}")
-        return log.info("Đã ghi %d phim (policy=%s) vào %s", len(movies), a.policy, a.output)
+            print(f"{m['row']}\t{m['src']}\t{m['title']}\t{m['url']}")
+        log.info("Bỏ qua: %s", st["skipped"])
+        return log.info("Đã ghi %d phim (policy=%s; running %d, contents %d) vào %s",
+                        len(movies), a.policy, st["running"], st["contents"], a.output)
     if a.cmd == "push":
         from . import ethopex as E
         items, skipped = E.build_items(a.input, store)

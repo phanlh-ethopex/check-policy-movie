@@ -36,6 +36,16 @@ File kết quả có cột `row,url,general,checking,review,n_eps,tokens_in,toke
 Phát hiện có mức độ `clear`/`borderline`; chỉ `clear` vào cột G/H.
 Thử không tốn API: `python samples/run_mock.py run --input samples/real.csv --free 3 --no-sync` (Claude giả lập).
 
+### Lấy phim từ Ethopex và đẩy kết quả
+```bash
+# 300 phim not_yet: ưu tiên campaign movie-running, thiếu thì bù từ /api/v2/contents
+python -m rulecheck fetch --limit 300 -o runs/batch.csv
+#   tự bỏ: phim trùng, phim đã có kết quả trong DB (--include-scanned để lấy lại),
+#   id trong known_bad_ids.txt (--skip-file), nền tảng chưa hỗ trợ;  --no-contents: chỉ lấy campaign
+python -m rulecheck run --input runs/batch.csv --no-sync
+python -m rulecheck push --input runs/batch.csv          # xem trước; thêm --yes để gửi thật
+```
+
 `--free N` là số tập miễn phí tối đa. ReelShort/DramaBox đã tự lấy đúng số tập mở khóa, `--free` chỉ dùng để giới hạn thêm. Nên truyền tham số này, vì không phải nền tảng nào cũng trả cờ khóa tập.
 
 ## 8 bước nằm ở đâu

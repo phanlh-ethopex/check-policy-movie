@@ -673,6 +673,19 @@ def mydramawave(url, limit=None):
     return Movie("DramaWave", si.get("name") or "", tags, si.get("desc") or "", eps)
 
 
+# Nền tảng resolve() đọc được (giữ khớp với các nhánh bên dưới); dùng để lọc phim khi fetch
+SUPPORTED_HOSTS = ("reelshort", "dramabox", "netshort", "my-muse.ai", "youtube.com", "youtu.be",
+                   "dailymotion.com", "dai.ly", "flickreels", "shorttv.live", "my-drama.com",
+                   "pocketfm.com", "goodshort.com", "joyreels.com", "mydramawave.com")
+
+
+def supported(url):
+    u = (url or "").lower()
+    if "mydramawave.com" in u and _urlparse(u).path in ("", "/"):
+        return False  # link trang chủ, không phải 1 phim
+    return any(h in u for h in SUPPORTED_HOSTS)
+
+
 def resolve(url, limit=None):
     """limit = số tập miễn phí tối đa cần lấy (tránh tải thừa trang)."""
     u = url.lower()
