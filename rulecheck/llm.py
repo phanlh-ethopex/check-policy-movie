@@ -253,8 +253,27 @@ def parse(resp, model):
     return out
 
 
+_rpm_lock = threading.Lock()
+_rpm_next = {}
+
+
+def _rpm_slot(model):
+    """Gói miễn phí giới hạn số lần gọi/phút cho từng model (vd 15): GEMINI_RPM=14 để giãn đều,
+    khỏi bị 429. 0 = không giới hạn."""
+    if C.GEMINI_RPM <= 0:
+        return
+    gap = 60.0 / C.GEMINI_RPM
+    with _rpm_lock:
+        now = time.time()
+        t = max(now, _rpm_next.get(model, 0.0))
+        _rpm_next[model] = t + gap
+    if t > now:
+        time.sleep(t - now)
+
+
 def call(p, model):
     params = build_params(p, model)
+    _rpm_slot(model)
     return parse(client().models.generate_content(**params), model)
 
 

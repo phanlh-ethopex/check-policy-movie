@@ -97,6 +97,7 @@ ESCALATE_MAX_TOKENS = _i("ESCALATE_MAX_TOKENS", 8000)   # MODEL_ESCALATE, gồm 
 ESCALATE_EFFORT = os.getenv("ESCALATE_EFFORT", "low")   # thinking_level của MODEL_ESCALATE: low | medium | high
 MEDIA_RESOLUTION = os.getenv("MEDIA_RESOLUTION", "medium")  # token mỗi ảnh lưới: low 280 | medium 560 | high 1120 (rỗng = mặc định model)
 API_TIMEOUT_SEC = _i("API_TIMEOUT_SEC", 300)
+GEMINI_RPM = _i("GEMINI_RPM", 0)  # trần số lần gọi trực tiếp/phút cho mỗi model (gói miễn phí: 15/phút -> đặt 14, kèm DEFAULT_BATCH=0)
 BATCH_POLL_SEC = _i("BATCH_POLL_SEC", 20)
 API_POLL_RPM = _i("API_POLL_RPM", 30)  # trần số request hỏi trạng thái / tải kết quả batch mỗi phút
 BATCH_MAX_BYTES = _i("BATCH_MAX_BYTES", 500 * 1024 * 1024)  # mỗi file JSONL batch (Gemini cho tới 2 GB)

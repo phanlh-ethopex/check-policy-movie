@@ -4,6 +4,7 @@ pillow>=10.1
 imagehash
 google-auth
 python-dotenv
+playwright            # trình duyệt headless lấy link video (chạy thêm: playwright install chromium)
 # Bước 4 – lọc sơ bộ cục bộ (tùy chọn, thiếu cái nào thì bỏ qua cái đó)
 nudenet>=3.0
 transformers<5        # 5.x: get_image_features trả object, CLIP lỗi
