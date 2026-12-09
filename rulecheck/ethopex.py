@@ -52,13 +52,15 @@ def fetch_movies(policy="not_yet", limit=10, page_size=50):
     return out[:limit]
 
 
-def iter_contents(policy="not_yet", page_size=50):
-    """Duyệt /api/v2/contents (kho phim chung, không chỉ phim đang chạy campaign)."""
+def iter_contents(policy="not_yet", page_size=50, id_div=None, id_mod=None):
+    """Duyệt /api/v2/contents (kho phim chung, không chỉ phim đang chạy campaign).
+    id_div/id_mod: chỉ lấy content_id % id_div == id_mod (chia việc cho nhiều máy)."""
     page = 1
+    extra = {"id_div": id_div, "id_mod": id_mod} if id_div else {}
     while True:
         r = requests.get(f"{C.MULTI_API}/api/v2/contents", headers=_headers(), timeout=60,
                          params={"content_type_id": 1, "page": page, "page_size": page_size,
-                                 "status": 1, "policy": policy, "is_ref": 0})
+                                 "status": 1, "policy": policy, "is_ref": 0, **extra})
         r.raise_for_status()
         body = r.json()
         data = body.get("data") or []
@@ -80,10 +82,13 @@ def load_skip_ids(path):
         return {int(x.split("#")[0]) for x in f if x.split("#")[0].strip()}
 
 
-def fetch_candidates(limit, policy="not_yet", contents=True, skip_ids=(), scanned=()):
+def fetch_candidates(limit, policy="not_yet", contents=True, skip_ids=(), scanned=(),
+                     id_div=None, id_mod=None):
     """Lấy tối đa `limit` phim cần quét: ưu tiên campaign movie-running, thiếu thì bù từ
     /api/v2/contents (contents=False để tắt). Bỏ trùng content_id, phim đã quét (scanned),
     id trong skip_ids, phim thiếu link/title và nền tảng resolvers chưa hỗ trợ.
+    id_div/id_mod: chia việc cho nhiều máy -> chỉ lấy từ contents, content_id % id_div == id_mod
+    (bỏ movie-running vì danh sách đó không lọc theo id).
     -> (movies, stats); mỗi phim có thêm khóa "src" = running | contents."""
     from collections import Counter
     from .resolvers import supported
@@ -91,6 +96,9 @@ def fetch_candidates(limit, policy="not_yet", contents=True, skip_ids=(), scanne
 
     def take(m, src):
         row = m["row"]
+        if id_div and row % id_div != id_mod:  # phòng khi API bỏ qua id_div/id_mod
+            skip["khác id_mod"] += 1
+            return
         why = ("trùng" if row in seen else "link lỗi đã biết" if row in skip_ids
                else "đã quét" if row in scanned else "thiếu link/title" if not (m["url"] and m["title"])
                else "nền tảng chưa hỗ trợ" if not supported(m["url"]) else None)
@@ -100,13 +108,14 @@ def fetch_candidates(limit, policy="not_yet", contents=True, skip_ids=(), scanne
         seen.add(row)
         out.append({**m, "src": src})
 
-    for m in fetch_movies(policy, 100000):
-        if len(out) >= limit:
-            break
-        take(m, "running")
+    if not id_div:
+        for m in fetch_movies(policy, 100000):
+            if len(out) >= limit:
+                break
+            take(m, "running")
     n_running = len(out)
     if contents and len(out) < limit:
-        for m in iter_contents(policy):
+        for m in iter_contents(policy, id_div=id_div, id_mod=id_mod):
             if len(out) >= limit:
                 break
             take(m, "contents")

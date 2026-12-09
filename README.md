@@ -42,6 +42,8 @@ Thử không tốn API: `python samples/run_mock.py run --input samples/real.csv
 python -m rulecheck fetch --limit 300 -o runs/batch.csv
 #   tự bỏ: phim trùng, phim đã có kết quả trong DB (--include-scanned để lấy lại),
 #   id trong known_bad_ids.txt (--skip-file), nền tảng chưa hỗ trợ;  --no-contents: chỉ lấy campaign
+# Chia việc nhiều máy (không trùng phim): chỉ lấy từ contents, content_id % 3 == phần dư của máy
+python -m rulecheck fetch --limit 300 --id-div 3 --id-mod 1 -o runs/batch.csv   # PC1 (PC2: --id-mod 2)
 python -m rulecheck run --input runs/batch.csv --no-sync
 python -m rulecheck push --input runs/batch.csv          # xem trước; thêm --yes để gửi thật
 ```
