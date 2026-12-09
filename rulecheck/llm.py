@@ -108,6 +108,8 @@ def _model_opts(model):
     else:
         level, mx = C.SCREEN_THINKING, C.MAX_TOKENS
     out = {"max_output_tokens": mx}
+    if C.MEDIA_RESOLUTION:
+        out["media_resolution"] = "MEDIA_RESOLUTION_" + C.MEDIA_RESOLUTION.upper()
     if level:
         out["thinking_config"] = {"thinking_level": level}
     return out
@@ -154,6 +156,8 @@ def _rest_request(params):
     gen = {"responseMimeType": cfg["response_mime_type"],
            "responseJsonSchema": cfg["response_json_schema"],
            "maxOutputTokens": cfg["max_output_tokens"]}
+    if "media_resolution" in cfg:
+        gen["mediaResolution"] = cfg["media_resolution"]
     if "thinking_config" in cfg:
         gen["thinkingConfig"] = {"thinkingLevel": cfg["thinking_config"]["thinking_level"].upper()}
     return {

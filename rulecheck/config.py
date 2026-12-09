@@ -83,18 +83,19 @@ CONFIRM_COLS, CONFIRM_ROWS, CONFIRM_TILE_W = 6, 6, _i("CONFIRM_TILE_W", 146)  # 
 
 # --- Bước 6–8: model (Gemini API) ---
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY", "")
-MODEL_SCREEN = os.getenv("MODEL_SCREEN", "gemini-3.5-flash-lite")   # soi mọi tập (vai trò Haiku cũ)
-MODEL_ESCALATE = os.getenv("MODEL_ESCALATE", "gemini-3.8-flash")    # soi lại ca mơ hồ (vai trò Sonnet cũ)
-ESCALATE_SYNC = _b("ESCALATE_SYNC", True)  # chế độ batch: model mạnh (ít tập) gọi trực tiếp, khỏi chờ thêm 1 lượt batch
+MODEL_SCREEN = os.getenv("MODEL_SCREEN", "gemini-3.1-flash-lite")   # soi mọi tập (vai trò Haiku cũ), model rẻ nhất
+MODEL_ESCALATE = os.getenv("MODEL_ESCALATE", "gemini-3.5-flash-lite")  # soi lại ca mơ hồ (vai trò Sonnet cũ); mạnh hơn: gemini-3.8-flash
+ESCALATE_SYNC = _b("ESCALATE_SYNC", False)  # True = chế độ batch nhưng model mạnh gọi trực tiếp (nhanh hơn, giá gấp đôi)
 HAIKU_ONLY = _b("HAIKU_ONLY", False)  # True = chỉ dùng MODEL_SCREEN, không chuyển MODEL_ESCALATE, không ra NEED_REVIEW:
                                       # tập "chưa chắc" coi như không vi phạm -> phim không có vi phạm rõ = safe;
                                       # chưa chắc Sexual nhưng có violent rõ -> medium (chọn mức nhẹ hơn)
                                       # (giữ tên cũ để .env trên các máy không phải sửa)
 ESCALATE_ON_FINDINGS =_b("ESCALATE_ON_FINDINGS", False)  # True = cho model mạnh xác nhận mọi phát hiện
-SCREEN_THINKING = os.getenv("SCREEN_THINKING", "low")      # thinking_level của MODEL_SCREEN (để rỗng = mặc định của model)
+SCREEN_THINKING = os.getenv("SCREEN_THINKING", "minimal")  # thinking_level của MODEL_SCREEN: minimal | low | medium | high (rỗng = mặc định model)
 MAX_TOKENS = _i("MAX_TOKENS", 4000)                     # MODEL_SCREEN; Gemini tính cả token suy nghĩ
 ESCALATE_MAX_TOKENS = _i("ESCALATE_MAX_TOKENS", 8000)   # MODEL_ESCALATE, gồm cả token suy nghĩ
 ESCALATE_EFFORT = os.getenv("ESCALATE_EFFORT", "low")   # thinking_level của MODEL_ESCALATE: low | medium | high
+MEDIA_RESOLUTION = os.getenv("MEDIA_RESOLUTION", "medium")  # token mỗi ảnh lưới: low 280 | medium 560 | high 1120 (rỗng = mặc định model)
 API_TIMEOUT_SEC = _i("API_TIMEOUT_SEC", 300)
 BATCH_POLL_SEC = _i("BATCH_POLL_SEC", 20)
 API_POLL_RPM = _i("API_POLL_RPM", 30)  # trần số request hỏi trạng thái / tải kết quả batch mỗi phút

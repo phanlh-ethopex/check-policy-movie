@@ -1,7 +1,7 @@
 # rulecheck – Check rule phim (Sexual / dangerous violent, offensive) tiết kiệm token
 
 > **Nhánh `gemini-api`:** bản này gọi **Gemini API** (thư viện `google-genai`) thay cho Claude API. Cần `GEMINI_API_KEY` trong `.env`.
-> Mặc định `MODEL_SCREEN=gemini-3.5-flash-lite` (soi mọi tập, thay Haiku) và `MODEL_ESCALATE=gemini-3.8-flash` (soi lại ca mơ hồ, thay Sonnet); đổi được trong `.env`.
+> Mặc định chọn cấu hình **rẻ nhất**: `MODEL_SCREEN=gemini-3.1-flash-lite` (suy nghĩ `minimal`), `MODEL_ESCALATE=gemini-3.5-flash-lite`, mọi lời gọi đi qua Batch (giảm 50%), ảnh lưới ở độ phân giải `medium` (560 token/ảnh). Muốn chất lượng cao hơn: `MEDIA_RESOLUTION=high`, `MODEL_ESCALATE=gemini-3.8-flash`, `ESCALATE_SYNC=1`.
 > Nhãn risk/medium/safe, cột F/G/H, DB và file CSV giữ nguyên định dạng như nhánh `main`. Kiểm tra key: `python samples/check_key.py`.
 
 ## Cài đặt

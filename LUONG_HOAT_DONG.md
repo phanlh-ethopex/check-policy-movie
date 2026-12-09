@@ -23,8 +23,8 @@ Tài liệu này giải thích chương trình chạy thế nào từ lúc nhậ
                ▼
  ┌─────────────────────────────┐
  │ B3. Gemini soi từng tập      │  ★ PHẦN DUY NHẤT TỐN TIỀN API ★
- │     (llm.py)                 │  Vòng 1: Gemini 3.5 Flash-Lite soi mọi tập
- │                              │  Vòng 2: Gemini 3.8 Flash chỉ soi tập model soi nhanh chưa chắc
+ │     (llm.py)                 │  Vòng 1: Gemini 3.1 Flash-Lite soi mọi tập
+ │                              │  Vòng 2: Gemini 3.5 Flash-Lite chỉ soi tập model soi nhanh chưa chắc
  └─────────────┬───────────────┘
                ▼
  ┌─────────────────────────────┐
@@ -99,12 +99,12 @@ Mỗi tập được gửi thành **một lần gọi API riêng**. Các tập k
 
 **Hai vòng soi:**
 
-| | Vòng 1: Gemini 3.5 Flash-Lite | Vòng 2: Gemini 3.8 Flash |
+| | Vòng 1: Gemini 3.1 Flash-Lite | Vòng 2: Gemini 3.5 Flash-Lite |
 |---|---|---|
 | Soi những tập nào | Tất cả các tập | Chỉ các tập vòng 1 chưa chắc về một loại vi phạm **chưa có** trong tập, hoặc bị từ chối, bị cắt giữa chừng, lỗi |
-| Suy nghĩ (thinking) | Mức thấp (`SCREEN_THINKING=low`) | Mức thấp (`ESCALATE_EFFORT=low`) |
+| Suy nghĩ (thinking) | Tối thiểu (`SCREEN_THINKING=minimal`) | Mức thấp (`ESCALATE_EFFORT=low`) |
 | Giới hạn đầu ra (tính cả suy nghĩ) | 4.000 token | 8.000 token |
-| Giá (mỗi 1 triệu token, vào / ra; Batch rẻ hơn 50%) | 0,30 / 2,50 USD | 0,75 / 3,75 USD tới 31/12/2026, sau đó 1,50 / 7,50 USD |
+| Giá Batch (mỗi 1 triệu token, vào / ra) | 0,125 / 0,75 USD | 0,15 / 1,25 USD |
 
 - **Kết quả model mạnh là chốt.** Nếu model mạnh vẫn chưa chắc thì tập đó được ghi "cần người xem lại".
 - **Vòng 3:** chỉ thử lại những tập bị lỗi mạng hoặc lỗi API.
@@ -297,7 +297,7 @@ Tiền API tính riêng ở Google AI Studio, **không dùng quota của gói Ge
 | `YT_SUB_LANGS` | `en-orig,en,.*-orig` | Thứ tự ưu tiên ngôn ngữ phụ đề YouTube |
 | `WHISPER_BEAM` | 1 | Giải mã nhanh: nhanh hơn ~40% so với 5, lời thoại giống ~99% (đo trên ReelShort/DramaBox) |
 | `WHISPER_DEVICE` | cpu | `mps` = GPU Mac (thử nghiệm), chỉ nhanh thêm ~4% khi chạy 5 luồng |
-| `ESCALATE_SYNC` | 1 | Chế độ batch: model mạnh gọi trực tiếp thay vì chờ thêm một lượt batch (mất giảm giá 50% cho vài % số tập) |
+| `ESCALATE_SYNC` | 0 | Chế độ batch: model mạnh gọi trực tiếp thay vì chờ thêm một lượt batch (mất giảm giá 50% cho vài % số tập) |
 | `WHISPER_MODEL` | tiny | Nhanh hơn `base` ~1,8 lần (đo trên tập thật); tiếng Anh nghe gần như base, chỉ sai vài tên riêng/từ hiếm. `base`/`small` chính xác hơn nhưng chậm hơn |
 | `ESCALATE_EFFORT` | low | Mức suy nghĩ của model mạnh |
 | `DEFAULT_BATCH` | 1 | Mặc định dùng Batch API (`--no-batch` để tắt cho một lần chạy) |
