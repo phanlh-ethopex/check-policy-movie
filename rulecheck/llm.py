@@ -80,6 +80,13 @@ TOOL = {
             "uncertain": {"type": "boolean"},
             "uncertain_category": {"type": "string", "enum": ["sexual", "violent", "none"]},
             "uncertain_note": {"type": "string", "description": "Để rỗng nếu uncertain = false"},
+            "general_vi": {
+                "type": "object",
+                "description": "Chỉ điền khi được yêu cầu dịch thông tin phim; nếu không thì bỏ qua trường này.",
+                "properties": {"tags": {"type": "array", "items": {"type": "string"}},
+                               "intro": {"type": "string"}},
+                "required": ["tags", "intro"],
+            },
         },
         "required": ["findings", "uncertain", "uncertain_category", "uncertain_note"],
         "additionalProperties": False,
@@ -128,6 +135,11 @@ def build_params(p, model, role=None):
         parts += [_img(g) for g in p["confirm_grids"]]
     if p.get("transcript"):
         parts.append({"text": "Lời thoại tự động:\n" + p["transcript"]})
+    if p.get("general_src"):  # gộp dịch cột F vào lời gọi tập đầu -> không tốn thêm lượt gọi
+        parts.append({"text": "VIỆC PHỤ (không ảnh hưởng kiểm duyệt): dịch thông tin phim dưới đây sang "
+                              "tiếng Việt tự nhiên, giữ nguyên tên riêng, không thêm bớt ý, ghi vào trường "
+                              "general_vi {tags, intro}:\n"
+                              + json.dumps(p["general_src"], ensure_ascii=False)})
     return {
         "model": model,
         # system cố định đặt đầu -> Gemini tự cache ngầm (implicit caching), không cần khai báo
@@ -138,6 +150,8 @@ def build_params(p, model, role=None):
             "response_json_schema": SCHEMA,
             "safety_settings": SAFETY,
             **_model_opts(role or model),
+            **({"max_output_tokens": _model_opts(role or model)["max_output_tokens"] + 2000}
+               if p.get("general_src") else {}),  # chừa chỗ cho bản dịch, tránh bị cắt mất kết quả soi
         },
     }
 

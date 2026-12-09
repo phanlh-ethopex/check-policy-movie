@@ -220,8 +220,9 @@ def prepare_movie(row, url=None, meta=None, free=None, on_episode=None):
         raise RuntimeError("Không lấy được tập miễn phí nào. Kiểm tra resolver hoặc dùng --meta.")
     log.info("Dòng %s: %s (%s) – %d tập miễn phí", row, movie.title, movie.platform, len(eps))
     man = {"row": row, "url": url or meta, "title": movie.title, "platform": movie.platform,
-           "tags": movie.tags, "general": llm.translate_vi(R.general_text(movie)), "n_free": len(eps),
+           "tags": movie.tags, "general": R.general_text(movie), "n_free": len(eps),
            "episodes": []}
+    _want_translation(movie, row)
     try:
         for e in eps:
             p = prepare_episode(e, wd / f"ep{e.ep:03d}")
@@ -250,7 +251,8 @@ def _resolve_movie(row, url, meta, free):
         raise RuntimeError("Không lấy được tập miễn phí nào. Kiểm tra resolver hoặc dùng --meta.")
     log.info("Dòng %s: %s (%s) – %d tập miễn phí", row, movie.title, movie.platform, len(eps))
     man = {"row": row, "url": url or meta, "title": movie.title, "platform": movie.platform,
-           "tags": movie.tags, "general": llm.translate_vi(R.general_text(movie)), "n_free": len(eps), "episodes": []}
+           "tags": movie.tags, "general": R.general_text(movie), "n_free": len(eps), "episodes": []}
+    _want_translation(movie, row)
     return man, list(eps)
 
 
@@ -512,6 +514,17 @@ def _save(store, row, ep, res):
     store.put_ep(row, ep, res)
 
 
+_GEN_SRC = {}  # row -> {"tags","intro"} gốc (đã bỏ HTML) chờ dịch kèm lời gọi soi tập đầu
+
+
+def _want_translation(movie, row):
+    if C.TRANSLATE_GENERAL:
+        tags = [R.clean_html(t) for t in movie.tags or [] if R.clean_html(t)]
+        intro = R.clean_html(movie.intro)
+        if tags or intro:
+            _GEN_SRC[row] = {"tags": tags, "intro": intro}
+
+
 def _pending(mans, store):
     by_model = {}
     for m in mans:
@@ -519,6 +532,10 @@ def _pending(mans, store):
             r = store.get_ep(m["row"], p["ep"])
             if r and r.get("final"):
                 continue
+            if not r:  # lời gọi đầu tiên của phim: nhờ dịch luôn cột F (không tốn thêm lượt gọi)
+                src = _GEN_SRC.pop(m["row"], None)
+                if src:
+                    p["general_src"] = src
             model = C.MODEL_ESCALATE if r else C.MODEL_SCREEN
             by_model.setdefault(model, []).append((m["row"], p))
     return by_model
@@ -637,6 +654,13 @@ def finalize(man, store):
         log.warning("Dòng %s chưa đủ kết quả, bỏ qua tổng hợp.", row)
         store.put_error(row, man["url"], "chưa đủ kết quả AI, chạy lại để thử tiếp")
         return None
+    for r in results.values():  # bản dịch cột F trả kèm từ lời gọi soi tập đầu
+        g = r.get("general_vi")
+        if isinstance(g, dict) and (g.get("intro") or g.get("tags")):
+            man["tags"] = [str(x).strip() for x in g.get("tags") or [] if str(x).strip()] or man.get("tags")
+            man["general"] = (f"[Chủ đề / Thể loại]: {', '.join(man['tags'] or []) or 'Không có tag'}\n"
+                              f"[Nội dung chính]: {str(g.get('intro') or '').strip()}")
+            break
     checking, review = aggregate(man, results)
     usage = {}
     for r in results.values():
