@@ -100,10 +100,10 @@ SAFETY = [{"category": c, "threshold": "OFF"} for c in (
 SCHEMA = TOOL["input_schema"]
 
 
-def _model_opts(model):
+def _model_opts(role):
     """Model soi nhanh: suy nghĩ ít (SCREEN_THINKING). Model mạnh cho ca mơ hồ: ESCALATE_EFFORT.
     Với Gemini, max_output_tokens tính cả token suy nghĩ."""
-    if model == C.MODEL_ESCALATE:
+    if role == C.MODEL_ESCALATE:
         level, mx = C.ESCALATE_EFFORT, C.ESCALATE_MAX_TOKENS
     else:
         level, mx = C.SCREEN_THINKING, C.MAX_TOKENS
@@ -115,7 +115,7 @@ def _model_opts(model):
     return out
 
 
-def build_params(p, model):
+def build_params(p, model, role=None):
     """-> {"model", "contents", "config"} theo kiểu google-genai (snake_case)."""
     where = (f"đoạn {p['span'][0]}–{p['span'][1]} của video gốc (nhãn mm:ss là thời gian trong video gốc)"
              if p.get("span") else f"thời lượng ~{p['duration']}")
@@ -137,7 +137,7 @@ def build_params(p, model):
             "response_mime_type": "application/json",
             "response_json_schema": SCHEMA,
             "safety_settings": SAFETY,
-            **_model_opts(model),
+            **_model_opts(role or model),
         },
     }
 
@@ -258,23 +258,28 @@ _rpm_next = {}
 
 
 def _rpm_slot(model):
-    """Gói miễn phí giới hạn số lần gọi/phút cho từng model (vd 15): GEMINI_RPM=14 để giãn đều,
-    khỏi bị 429. 0 = không giới hạn."""
+    """GEMINI_RPM = số lần gọi/phút cho TỪNG model. MODEL_SCREEN có thể ghi nhiều model cách nhau dấu phẩy:
+    mỗi tập đi model rảnh sớm nhất -> hạn mức cộng dồn. Trả về tên model sẽ dùng."""
+    models = [m.strip() for m in model.split(",") if m.strip()]
     if C.GEMINI_RPM <= 0:
-        return
+        return models[0]
     gap = 60.0 / C.GEMINI_RPM
     with _rpm_lock:
         now = time.time()
-        t = max(now, _rpm_next.get(model, 0.0))
-        _rpm_next[model] = t + gap
+        m = min(models, key=lambda x: _rpm_next.get(x, 0.0))
+        t = max(now, _rpm_next.get(m, 0.0))
+        _rpm_next[m] = t + gap
     if t > now:
         time.sleep(t - now)
+    return m
 
 
 def call(p, model):
-    params = build_params(p, model)
-    _rpm_slot(model)
-    return parse(client().models.generate_content(**params), model)
+    real = _rpm_slot(model)
+    params = build_params(p, real, role=model)
+    out = parse(client().models.generate_content(**params), model)
+    out["usage_model"] = real
+    return out
 
 
 # ---------- Batch API (file JSONL) ----------
@@ -297,7 +302,7 @@ def _create_batch(lines, model):
             try:
                 up = client().files.upload(file=path, config={"display_name": Path(path).name,
                                                               "mime_type": "jsonl"})
-                return client().batches.create(model=model, src=up.name,
+                return client().batches.create(model=model.split(",")[0].strip(), src=up.name,
                                                config={"display_name": f"rulecheck-{Path(path).stem}"}).name
             except errors.ClientError as e:
                 if not _is_429(e) or i == 5:
@@ -313,7 +318,7 @@ def submit(items, model):
     """items: [(custom_id, payload)] -> [batch_name]"""
     ids, chunk, size = [], [], 0
     for cid, p in items:
-        line = json.dumps({"key": cid, "request": _rest_request(build_params(p, model))},
+        line = json.dumps({"key": cid, "request": _rest_request(build_params(p, model.split(",")[0].strip(), role=model))},
                           ensure_ascii=False) + "\n"
         sz = len(line.encode())
         if chunk and size + sz > C.BATCH_MAX_BYTES:

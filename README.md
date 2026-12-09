@@ -2,7 +2,7 @@
 
 > **Nhánh `gemini-api`:** bản này gọi **Gemini API** (thư viện `google-genai`) thay cho Claude API. Cần `GEMINI_API_KEY` trong `.env`.
 > Mặc định chọn cấu hình **rẻ nhất**: `MODEL_SCREEN=gemini-3.1-flash-lite` (suy nghĩ `minimal`), `MODEL_ESCALATE=gemini-3.5-flash-lite`, mọi lời gọi đi qua Batch (giảm 50%), ảnh lưới ở độ phân giải `medium` (560 token/ảnh). Chỉ soi **một vòng** (`HAIKU_ONLY=1` mặc định): không soi lại ca mơ hồ, chưa chắc thì chọn mức nhẹ hơn (chưa chắc → safe; có violent rõ, chưa chắc sexual → medium). Muốn soi lại bằng model mạnh: `HAIKU_ONLY=0`, `MODEL_ESCALATE=gemini-3.8-flash`. Muốn ảnh nét hơn: `MEDIA_RESOLUTION=high`.
-> **Gói miễn phí (không bật thanh toán):** không dùng được Batch API (lỗi 400 FAILED_PRECONDITION) và giới hạn 15 lần gọi/phút cho mỗi model. Đặt trong `.env`: `DEFAULT_BATCH=0` và `GEMINI_RPM=14`.
+> **Gói miễn phí (không bật thanh toán):** không dùng được Batch API (lỗi 400 FAILED_PRECONDITION) và giới hạn 15 lần gọi/phút cho mỗi model. Đặt trong `.env`: `DEFAULT_BATCH=0` và `GEMINI_RPM=14`. Muốn nhanh gấp đôi: `MODEL_SCREEN=gemini-3.1-flash-lite,gemini-3.5-flash-lite` (mỗi model có hạn mức riêng → 28 lần gọi/phút).
 > Nhãn risk/medium/safe, cột F/G/H, DB và file CSV giữ nguyên định dạng như nhánh `main`. Kiểm tra key: `python samples/check_key.py`.
 
 ## Cài đặt

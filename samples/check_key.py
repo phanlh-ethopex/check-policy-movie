@@ -11,7 +11,7 @@ if not C.GEMINI_API_KEY:
     sys.exit("Chưa có API key: thêm GEMINI_API_KEY=... vào .env")
 try:
     cl = genai.Client(api_key=C.GEMINI_API_KEY)
-    for m in (C.MODEL_SCREEN, C.MODEL_ESCALATE):
+    for m in {x.strip() for x in f"{C.MODEL_SCREEN},{C.MODEL_ESCALATE}".split(",") if x.strip()}:
         info = cl.models.get(model=m)
         print(f"OK  {info.name} ({info.display_name})")
     print("API key hợp lệ, dùng được cả 2 model.")
