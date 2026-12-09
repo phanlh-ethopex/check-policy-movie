@@ -274,6 +274,29 @@ def _rpm_slot(model):
     return m
 
 
+_VI_PROMPT = (
+    "Dịch đoạn thông tin phim dưới đây sang tiếng Việt tự nhiên. Giữ nguyên 2 nhãn "
+    "\"[Chủ đề / Thể loại]:\" và \"[Nội dung chính]:\", giữ tên riêng (tên nhân vật, tên phim) như gốc, "
+    "giữ xuống dòng. Phần nào đã là tiếng Việt thì giữ nguyên. Chỉ trả về bản dịch, không giải thích.\n\n")
+
+
+def translate_vi(text):
+    """Cột F -> tiếng Việt bằng TRANSLATE_MODEL. Lỗi/bị chặn thì trả nguyên văn (không làm hỏng phim)."""
+    if not C.TRANSLATE_GENERAL or not (text or "").strip():
+        return text
+    try:
+        m = _rpm_slot(C.TRANSLATE_MODEL or C.MODEL_SCREEN)
+        r = client().models.generate_content(
+            model=m, contents=_VI_PROMPT + text,
+            config={"max_output_tokens": 4000, "safety_settings": SAFETY,
+                    "thinking_config": {"thinking_level": "minimal"}})
+        out = (r.text or "").strip()
+        return out if "[Nội dung chính]" in out else text
+    except Exception as e:  # noqa: BLE001
+        log.warning("Dịch cột F lỗi (%s), giữ nguyên văn", e)
+        return text
+
+
 def call(p, model):
     real = _rpm_slot(model)
     params = build_params(p, real, role=model)

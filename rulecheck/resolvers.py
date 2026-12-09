@@ -3,6 +3,7 @@
 Tên khóa JSON của từng nền tảng có thể thay đổi. Hàm tìm khóa đệ quy nên chịu được
 việc khóa nằm ở độ sâu khác. Nếu nền tảng đổi tên khóa thì sửa các tuple *_KEYS.
 """
+import html as _html
 import json
 import logging
 import re
@@ -728,6 +729,20 @@ def load_manual(path):
                  [Episode(int(e["ep"]), e["url"], e.get("headers", {})) for e in d["episodes"]])
 
 
+def clean_html(s: str) -> str:
+    """Tóm tắt của vài trang là HTML (div, &eacute;, có khi mã hóa 2 lần) -> chữ thường, giữ xuống dòng."""
+    s = s or ""
+    for _ in range(3):  # &amp;eacute; -> &eacute; -> é
+        u = _html.unescape(s)
+        if u == s:
+            break
+        s = u
+    s = re.sub(r"(?i)<br\s*/?>|</(div|p|li|h\d)>", "\n", s)
+    s = re.sub(r"<[^>]+>", "", s).replace("\xa0", " ")
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in s.splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
 def general_text(m: Movie) -> str:
-    return (f"[Chủ đề / Thể loại]: {', '.join(m.tags) or 'Không có tag'}\n"
-            f"[Nội dung chính]: {(m.intro or '').strip()}")
+    return (f"[Chủ đề / Thể loại]: {', '.join(clean_html(t) for t in m.tags) or 'Không có tag'}\n"
+            f"[Nội dung chính]: {clean_html(m.intro)}")

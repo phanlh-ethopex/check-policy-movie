@@ -220,7 +220,7 @@ def prepare_movie(row, url=None, meta=None, free=None, on_episode=None):
         raise RuntimeError("Không lấy được tập miễn phí nào. Kiểm tra resolver hoặc dùng --meta.")
     log.info("Dòng %s: %s (%s) – %d tập miễn phí", row, movie.title, movie.platform, len(eps))
     man = {"row": row, "url": url or meta, "title": movie.title, "platform": movie.platform,
-           "tags": movie.tags, "general": R.general_text(movie), "n_free": len(eps),
+           "tags": movie.tags, "general": llm.translate_vi(R.general_text(movie)), "n_free": len(eps),
            "episodes": []}
     try:
         for e in eps:
@@ -250,7 +250,7 @@ def _resolve_movie(row, url, meta, free):
         raise RuntimeError("Không lấy được tập miễn phí nào. Kiểm tra resolver hoặc dùng --meta.")
     log.info("Dòng %s: %s (%s) – %d tập miễn phí", row, movie.title, movie.platform, len(eps))
     man = {"row": row, "url": url or meta, "title": movie.title, "platform": movie.platform,
-           "tags": movie.tags, "general": R.general_text(movie), "n_free": len(eps), "episodes": []}
+           "tags": movie.tags, "general": llm.translate_vi(R.general_text(movie)), "n_free": len(eps), "episodes": []}
     return man, list(eps)
 
 
