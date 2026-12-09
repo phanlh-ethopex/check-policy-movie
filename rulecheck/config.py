@@ -75,7 +75,8 @@ WHISPER_MODEL = os.getenv("WHISPER_MODEL", "tiny")  # tiny: nhanh nhất, nghe k
 WHISPER_LANG = os.getenv("WHISPER_LANG") or None
 NEIGHBORS = _i("NEIGHBORS", 1)             # gửi kèm ±N frame quanh frame bị gắn cờ
 KEYWORDS_FILE = os.getenv("KEYWORDS_FILE", "keywords.txt")
-TRANSCRIPT_MAX_CHARS = _i("TRANSCRIPT_MAX_CHARS", 2500)
+TRANSCRIPT_MAX_CHARS = _i("TRANSCRIPT_MAX_CHARS", 1000)  # dài hơn thì chỉ gửi câu trúng từ khóa + câu xung quanh
+TRANSCRIPT_CONTEXT = _i("TRANSCRIPT_CONTEXT", 1)        # số câu thoại kèm trước/sau mỗi câu trúng từ khóa
 
 # --- Bước 5: lưới ảnh (ô dọc 9:16, cạnh dài <= 1568px để không bị resize) ---
 FLAG_COLS, FLAG_ROWS, FLAG_TILE_W = 4, 4, _i("FLAG_TILE_W", 220)            # ~115 token/frame
@@ -99,6 +100,8 @@ MEDIA_RESOLUTION = os.getenv("MEDIA_RESOLUTION", "medium")  # token mỗi ảnh 
 API_TIMEOUT_SEC = _i("API_TIMEOUT_SEC", 300)
 TRANSLATE_GENERAL = _b("TRANSLATE_GENERAL", True)  # dịch cột F (thể loại + tóm tắt) sang tiếng Việt
 TRANSLATE_MODEL = os.getenv("TRANSLATE_MODEL", "")  # rỗng = dùng chung MODEL_SCREEN (gemini-3.5-flash miễn phí chỉ 5 lần/phút)
+CONTEXT_CACHE = _b("CONTEXT_CACHE", True)  # lưu sẵn hướng dẫn kiểm duyệt ở Google: phần lặp lại chỉ tính ~10% giá (cần >= 1024 token)
+CACHE_TTL_SEC = _i("CACHE_TTL_SEC", 3 * 3600)  # cache sống bao lâu; còn < 2/3 thời gian thì tạo cache mới
 GEMINI_RPM = _i("GEMINI_RPM", 0)  # trần số lần gọi trực tiếp/phút cho mỗi model (gói miễn phí: 15/phút -> đặt 14, kèm DEFAULT_BATCH=0)
 BATCH_POLL_SEC = _i("BATCH_POLL_SEC", 20)
 API_POLL_RPM = _i("API_POLL_RPM", 30)  # trần số request hỏi trạng thái / tải kết quả batch mỗi phút

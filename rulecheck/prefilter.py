@@ -272,4 +272,17 @@ class Prefilter:
     def format_transcript(segs):
         lines = [f"[{mmss(s['start'])}]{'(!)' if s.get('hit') else ''} {s['text']}" for s in segs]
         txt = "\n".join(lines)
-        return txt[:C.TRANSCRIPT_MAX_CHARS]
+        if len(txt) <= C.TRANSCRIPT_MAX_CHARS:
+            return txt
+        hits = [i for i, s in enumerate(segs) if s.get("hit")]
+        if not hits:  # không câu nào trúng từ khóa: gửi phần đầu
+            return txt[:C.TRANSCRIPT_MAX_CHARS]
+        n = C.TRANSCRIPT_CONTEXT
+        keep = sorted({j for i in hits for j in range(i - n, i + n + 1) if 0 <= j < len(lines)})
+        out, prev = [], -1
+        for j in keep:
+            if j != prev + 1:
+                out.append("…")
+            out.append(lines[j])
+            prev = j
+        return "\n".join(out)[:C.TRANSCRIPT_MAX_CHARS]

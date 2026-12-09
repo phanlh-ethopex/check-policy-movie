@@ -24,6 +24,7 @@ def client():
             _client = genai.Client(
                 api_key=C.GEMINI_API_KEY or None,
                 http_options=types.HttpOptions(
+                    api_version="v1beta",  # context caching chỉ có ở v1beta
                     timeout=C.API_TIMEOUT_SEC * 1000,
                     retry_options=types.HttpRetryOptions(attempts=6, initial_delay=2, max_delay=60)))
     return _client
@@ -122,6 +123,33 @@ def _model_opts(role):
     return out
 
 
+_cache_lock = threading.Lock()
+_caches = {}  # model -> (tên cache, hạn dùng epoch); None = model không cache được
+
+
+def cached_system(model):
+    """Tên cached content chứa SYSTEM cho model này (tạo/làm mới khi sắp hết hạn). None = không dùng cache."""
+    if not C.CONTEXT_CACHE:
+        return None
+    with _cache_lock:
+        cur = _caches.get(model, ())
+        if cur is None:
+            return None
+        if cur and cur[1] - time.time() > C.CACHE_TTL_SEC * 2 / 3:
+            return cur[0]
+        try:
+            cc = client().caches.create(model=model, config={
+                "system_instruction": SYSTEM, "ttl": f"{C.CACHE_TTL_SEC}s", "display_name": "rulecheck-system"})
+            _caches[model] = (cc.name, time.time() + C.CACHE_TTL_SEC)
+            log.info("Context cache %s cho %s (%s token)", cc.name, model,
+                     getattr(cc.usage_metadata, "total_token_count", "?"))
+            return cc.name
+        except Exception as e:
+            log.warning("Không tạo được context cache cho %s (%s) -> gửi hướng dẫn đầy đủ", model, e)
+            _caches[model] = None
+            return None
+
+
 def build_params(p, model, role=None):
     """-> {"model", "contents", "config"} theo kiểu google-genai (snake_case)."""
     where = (f"đoạn {p['span'][0]}–{p['span'][1]} của video gốc (nhãn mm:ss là thời gian trong video gốc)"
@@ -142,10 +170,10 @@ def build_params(p, model, role=None):
                               + json.dumps(p["general_src"], ensure_ascii=False)})
     return {
         "model": model,
-        # system cố định đặt đầu -> Gemini tự cache ngầm (implicit caching), không cần khai báo
         "contents": [{"role": "user", "parts": parts}],
         "config": {
-            "system_instruction": SYSTEM,
+            # hướng dẫn cố định: lấy từ context cache (rẻ ~10%), không tạo được cache thì gửi đầy đủ
+            **({"cached_content": cache} if (cache := cached_system(model)) else {"system_instruction": SYSTEM}),
             "response_mime_type": "application/json",
             "response_json_schema": SCHEMA,
             "safety_settings": SAFETY,
@@ -167,6 +195,8 @@ def _rest_request(params):
                                          "data": base64.b64encode(d["data"]).decode()}})
         else:
             parts.append({"text": pt["text"]})
+    sys_part = ({"cachedContent": cfg["cached_content"]} if cfg.get("cached_content")
+                else {"systemInstruction": {"parts": [{"text": cfg["system_instruction"]}]}})
     gen = {"responseMimeType": cfg["response_mime_type"],
            "responseJsonSchema": cfg["response_json_schema"],
            "maxOutputTokens": cfg["max_output_tokens"]}
@@ -176,7 +206,7 @@ def _rest_request(params):
         gen["thinkingConfig"] = {"thinkingLevel": cfg["thinking_config"]["thinking_level"].upper()}
     return {
         "contents": [{"role": "user", "parts": parts}],
-        "systemInstruction": {"parts": [{"text": cfg["system_instruction"]}]},
+        **sys_part,
         "safetySettings": cfg["safety_settings"],
         "generationConfig": gen,
     }
