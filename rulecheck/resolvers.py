@@ -155,10 +155,17 @@ class BlockedError(RuntimeError):
 
 def _page(url, headers=None):
     """-> (__NEXT_DATA__, URL cuối cùng sau redirect)"""
-    r = _fetch(url, headers)
-    if r.headers.get("x-amzn-waf-action") == "challenge":
-        raise BlockedError(f"{_urlparse(url).netloc} đang tạm chặn (AWS WAF challenge), chạy lại sau ít phút")
-    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', r.text, re.S)
+    # DramaBox đôi khi trả trang thiếu __NEXT_DATA__ một lúc (lô 1210_0015 vòng 5: 61 phim lúc ~03:00,
+    # mở lại sau thì bình thường) -> thử lại có giãn cách trước khi báo lỗi
+    for wait in (0, 15, 60):
+        if wait:
+            _time.sleep(wait)
+        r = _fetch(url, headers)
+        if r.headers.get("x-amzn-waf-action") == "challenge":
+            raise BlockedError(f"{_urlparse(url).netloc} đang tạm chặn (AWS WAF challenge), chạy lại sau ít phút")
+        m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', r.text, re.S)
+        if m:
+            break
     if not m:
         raise RuntimeError(f"Không thấy __NEXT_DATA__ trong {url}")
     return json.loads(m.group(1)), r.url
