@@ -42,6 +42,9 @@ def sh(args, log_path):
             sys.stdout.write(line)
             lf.write(line)
             buf.append(line)
+            if "PerDay" in line:  # hết hạn mức ngày: thử lại vô ích, dừng ngay
+                p.terminate()
+                break
         p.wait()
     return p.returncode, "".join(buf)
 
@@ -129,6 +132,8 @@ def main():
             return
         rc, text = sh(["run", "--input", str(inp), "--no-batch", "--no-sync", "--output", str(out), *extra],
                       f"{base}_run.log")
+        if "PerDay" in text:
+            stop(f"vòng {k}: hết hạn mức ngày của Gemini (PerDay) - chưa đẩy vòng này, chạy lại khi hạn mức reset")
         if rc != 0 or not out.exists():
             stop(f"vòng {k}: run lỗi (mã {rc}) hoặc thiếu {out.name}")
         n429 = len(re.findall(r"\b429\b|RESOURCE_EXHAUSTED", text))
