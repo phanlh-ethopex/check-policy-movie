@@ -30,7 +30,26 @@ def stop(reason):
     sys.exit(2)
 
 
-def sh(args, log_path):
+PRICE = {"in": 0.125, "out": 0.75, "cache_read": 0.025}  # USD / 1 triệu token, giá Batch gemini-3.1-flash-lite (cache: ước 10% giá thường)
+
+
+def round_cost(rows):
+    """Chi phí token (USD) đã phát sinh cho các phim của vòng này, đọc từ DB (rc_episode.result.usage)."""
+    import json
+    try:
+        db = sqlite3.connect(C.DB_PATH, timeout=30)
+        q = f"SELECT result FROM rc_episode WHERE row IN ({','.join('?' * len(rows))})"
+        tot = 0.0
+        for (res,) in db.execute(q, list(rows)):
+            u = (json.loads(res) if res else {}).get("usage") or {}
+            tot += sum(u.get(k, 0) * v for k, v in PRICE.items()) / 1e6
+        db.close()
+        return tot
+    except Exception:
+        return 0.0
+
+
+def sh(args, log_path, watch=None):
     """Chạy `python -m rulecheck ...`, in ra màn hình và ghi log. -> (mã thoát, toàn bộ output)."""
     cmd = [sys.executable, "-W", "ignore", "-m", "rulecheck", *args]
     print("$", " ".join(args), flush=True)
@@ -38,6 +57,21 @@ def sh(args, log_path):
     with open(log_path, "w", encoding="utf-8") as lf:
         p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, encoding="utf-8", errors="replace", bufsize=1)
+        if watch:  # theo dõi chi phí trong lúc chạy: vượt trần thì dừng ngay
+            rows, limit = watch
+            over = []
+
+            def guard():
+                while p.poll() is None:
+                    c = round_cost(rows)
+                    if c > limit:
+                        over.append(c)
+                        print(f"!!! Chi phí vòng đã {c:.3f} USD > {limit} USD: dừng ngay", flush=True)
+                        p.terminate()
+                        return
+                    time.sleep(20)
+            import threading
+            threading.Thread(target=guard, daemon=True).start()
         for line in p.stdout:
             sys.stdout.write(line)
             lf.write(line)
@@ -111,12 +145,15 @@ def main():
     ap.add_argument("--retry-errors", action="store_true", help="mỗi phim lỗi được thử lại đúng 1 lần")
     ap.add_argument("--max-429", type=int, default=50)
     ap.add_argument("--max-error-rate", type=float, default=0.2)
+    ap.add_argument("--max-cost", type=float, default=0.5, help="USD/vòng: vượt thì dừng ngay, không đẩy vòng đó")
     a = ap.parse_args(argv)
 
     runs = ROOT / "runs"
     runs.mkdir(exist_ok=True)
     stamp = time.strftime("%m%d_%H%M")
     k = 0
+    total_cost = 0.0
+    per_film = []
     while not a.max_rounds or k < a.max_rounds:
         k += 1
         t0 = time.time()
@@ -133,9 +170,19 @@ def main():
             print(f"Vòng {k}: hết phim not_yet, xong.", flush=True)
             return
         batch = C.DEFAULT_BATCH if a.batch is None else a.batch
+        with open(inp, encoding="utf-8-sig", newline="") as f:
+            rows = {int(r["row"]) for r in csv.DictReader(f) if r.get("row")}
         rc, text = sh(["run", "--input", str(inp), "--batch" if batch else "--no-batch", "--no-sync",
                        "--output", str(out), *extra],
-                      f"{base}_run.log")
+                      f"{base}_run.log", watch=(rows, a.max_cost))
+        cost = round_cost(rows)
+        total_cost += cost
+        if cost > a.max_cost:
+            stop(f"vòng {k}: chi phí {cost:.3f} USD > {a.max_cost} USD - không đẩy vòng này")
+        per = cost / max(len(rows), 1)
+        if per_film and per > 1.5 * (sum(per_film) / len(per_film)):
+            stop(f"vòng {k}: {per:.4f} USD/phim > 1,5 lần trung bình các vòng trước - không đẩy vòng này")
+        per_film.append(per)
         if "PerDay" in text:
             stop(f"vòng {k}: hết hạn mức ngày của Gemini (PerDay) - chưa đẩy vòng này, chạy lại khi hạn mức reset")
         if rc != 0 or not out.exists():
@@ -144,7 +191,7 @@ def main():
         c = summary(out)
         mins = (time.time() - t0) / 60
         print(f"=== Vòng {k}: {mins:.1f} phút | risk {c['risk']} / medium {c['medium']} / safe {c['safe']} | "
-              f"lỗi {c['lỗi']}/{c['tổng']} | 429: {n429} | {out}", flush=True)
+              f"lỗi {c['lỗi']}/{c['tổng']} | 429: {n429} | {cost:.3f} USD (tổng {total_cost:.2f}) | {out}", flush=True)
         if "PerDay" in text:
             stop(f"vòng {k}: hết hạn mức ngày của Gemini (PerDay) - chưa đẩy vòng này")
         if n429 > a.max_429:
