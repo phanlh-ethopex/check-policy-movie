@@ -1,6 +1,6 @@
 """Chạy liên tục theo vòng: lấy N phim not_yet (chia máy theo content_id) -> soi -> (tùy chọn) đẩy production.
 
-    python samples/run_loop.py --id-div 4 --id-mod 0 --hl en --size 100 [--max-rounds 1] [--push]
+    python samples/run_loop.py --id-div 4 --id-mod 0 --hl en --size 100 [--max-rounds 1] [--push] [--batch|--no-batch]
                                [--retry-errors] [--max-429 50] [--max-error-rate 0.2] [-- <tham số thêm cho run>]
 
 - Phim đã quét hoặc đã lỗi trong DB được bỏ qua (fetch --skip-errors) nên vòng lặp không lấy lại mãi.
@@ -106,6 +106,8 @@ def main():
     ap.add_argument("--size", type=int, default=100)
     ap.add_argument("--max-rounds", type=int, default=0, help="0 = tới khi hết phim")
     ap.add_argument("--push", action="store_true", help="đẩy production (--yes) sau mỗi vòng")
+    ap.add_argument("--batch", action=argparse.BooleanOptionalAction, default=None,
+                    help="dùng Batch API (rẻ 50%%, cần gói trả phí); mặc định theo DEFAULT_BATCH trong .env")
     ap.add_argument("--retry-errors", action="store_true", help="mỗi phim lỗi được thử lại đúng 1 lần")
     ap.add_argument("--max-429", type=int, default=50)
     ap.add_argument("--max-error-rate", type=float, default=0.2)
@@ -130,7 +132,9 @@ def main():
         if n == 0:
             print(f"Vòng {k}: hết phim not_yet, xong.", flush=True)
             return
-        rc, text = sh(["run", "--input", str(inp), "--no-batch", "--no-sync", "--output", str(out), *extra],
+        batch = C.DEFAULT_BATCH if a.batch is None else a.batch
+        rc, text = sh(["run", "--input", str(inp), "--batch" if batch else "--no-batch", "--no-sync",
+                       "--output", str(out), *extra],
                       f"{base}_run.log")
         if "PerDay" in text:
             stop(f"vòng {k}: hết hạn mức ngày của Gemini (PerDay) - chưa đẩy vòng này, chạy lại khi hạn mức reset")
