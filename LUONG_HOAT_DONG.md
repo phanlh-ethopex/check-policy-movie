@@ -24,7 +24,7 @@ Tài liệu này giải thích chương trình chạy thế nào từ lúc nhậ
  ┌─────────────────────────────┐
  │ B3. Gemini soi từng tập      │  ★ PHẦN DUY NHẤT TỐN TIỀN API ★
  │     (llm.py)                 │  Vòng 1: Gemini 3.1 Flash-Lite soi mọi tập
- │                              │  Vòng 2: Gemini 3.5 Flash-Lite chỉ soi tập model soi nhanh chưa chắc
+ │                              │  Không soi lại (HAIKU_ONLY=1): chưa chắc → chọn mức nhẹ hơn
  └─────────────┬───────────────┘
                ▼
  ┌─────────────────────────────┐
@@ -97,7 +97,9 @@ Mỗi tập được gửi thành **một lần gọi API riêng**. Các tập k
 }
 ```
 
-**Hai vòng soi:**
+**Mặc định chỉ một vòng soi (`HAIKU_ONLY=1`):** không có vòng 2. Tập model soi nhanh còn chưa chắc thì coi như không vi phạm loại đó, tức là chọn mức nhẹ hơn: phim không có vi phạm rõ = safe; chưa chắc Sexual nhưng có Violent rõ = medium. Không có dòng "cần người xem lại". Đặt `HAIKU_ONLY=0` để bật lại vòng 2 như bảng dưới.
+
+**Hai vòng soi (khi `HAIKU_ONLY=0`):**
 
 | | Vòng 1: Gemini 3.1 Flash-Lite | Vòng 2: Gemini 3.5 Flash-Lite |
 |---|---|---|
@@ -297,6 +299,7 @@ Tiền API tính riêng ở Google AI Studio, **không dùng quota của gói Ge
 | `YT_SUB_LANGS` | `en-orig,en,.*-orig` | Thứ tự ưu tiên ngôn ngữ phụ đề YouTube |
 | `WHISPER_BEAM` | 1 | Giải mã nhanh: nhanh hơn ~40% so với 5, lời thoại giống ~99% (đo trên ReelShort/DramaBox) |
 | `WHISPER_DEVICE` | cpu | `mps` = GPU Mac (thử nghiệm), chỉ nhanh thêm ~4% khi chạy 5 luồng |
+| `HAIKU_ONLY` | 1 | Chỉ dùng model soi nhanh, không soi lại; tập chưa chắc chọn mức nhẹ hơn (0 = bật vòng 2 bằng model mạnh) |
 | `ESCALATE_SYNC` | 0 | Chế độ batch: model mạnh gọi trực tiếp thay vì chờ thêm một lượt batch (mất giảm giá 50% cho vài % số tập) |
 | `WHISPER_MODEL` | tiny | Nhanh hơn `base` ~1,8 lần (đo trên tập thật); tiếng Anh nghe gần như base, chỉ sai vài tên riêng/từ hiếm. `base`/`small` chính xác hơn nhưng chậm hơn |
 | `ESCALATE_EFFORT` | low | Mức suy nghĩ của model mạnh |
