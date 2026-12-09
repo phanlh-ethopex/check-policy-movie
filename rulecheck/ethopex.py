@@ -52,11 +52,13 @@ def fetch_movies(policy="not_yet", limit=10, page_size=50):
     return out[:limit]
 
 
-def iter_contents(policy="not_yet", page_size=50, id_div=None, id_mod=None):
+def iter_contents(policy="not_yet", page_size=50, id_div=None, id_mod=None, hl=None):
     """Duyệt /api/v2/contents (kho phim chung, không chỉ phim đang chạy campaign).
     id_div/id_mod: chỉ lấy content_id % id_div == id_mod (chia việc cho nhiều máy)."""
     page = 1
     extra = {"id_div": id_div, "id_mod": id_mod} if id_div else {}
+    if hl:
+        extra["hl"] = hl  # vd "en": chỉ phim tiếng Anh
     while True:
         r = requests.get(f"{C.MULTI_API}/api/v2/contents", headers=_headers(), timeout=60,
                          params={"content_type_id": 1, "page": page, "page_size": page_size,
@@ -83,7 +85,7 @@ def load_skip_ids(path):
 
 
 def fetch_candidates(limit, policy="not_yet", contents=True, skip_ids=(), scanned=(),
-                     id_div=None, id_mod=None):
+                     id_div=None, id_mod=None, hl=None):
     """Lấy tối đa `limit` phim cần quét: ưu tiên campaign movie-running, thiếu thì bù từ
     /api/v2/contents (contents=False để tắt). Bỏ trùng content_id, phim đã quét (scanned),
     id trong skip_ids, phim thiếu link/title và nền tảng resolvers chưa hỗ trợ.
@@ -108,14 +110,14 @@ def fetch_candidates(limit, policy="not_yet", contents=True, skip_ids=(), scanne
         seen.add(row)
         out.append({**m, "src": src})
 
-    if not id_div:
+    if not id_div and not hl:  # movie-running không lọc được theo id/ngôn ngữ
         for m in fetch_movies(policy, 100000):
             if len(out) >= limit:
                 break
             take(m, "running")
     n_running = len(out)
     if contents and len(out) < limit:
-        for m in iter_contents(policy, id_div=id_div, id_mod=id_mod):
+        for m in iter_contents(policy, id_div=id_div, id_mod=id_mod, hl=hl):
             if len(out) >= limit:
                 break
             take(m, "contents")

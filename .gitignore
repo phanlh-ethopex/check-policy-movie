@@ -37,3 +37,6 @@ samples/*
 !samples/*.py
 
 .DS_Store
+
+# Vòng chạy liên tục (samples/run_loop.py)
+runs/

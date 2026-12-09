@@ -696,6 +696,9 @@ def main(argv=None):
     fe.add_argument("--id-div", type=int, help="chia việc nhiều máy: chỉ lấy content_id %% id_div == id_mod "
                                                "(chỉ từ contents, bỏ campaign running)")
     fe.add_argument("--id-mod", type=int, help="phần dư của máy này, vd PC1=1, PC2=2 với --id-div 3")
+    fe.add_argument("--hl", help="ngôn ngữ phim, vd en (chỉ lấy từ contents)")
+    fe.add_argument("--skip-errors", action="store_true",
+                    help="bỏ cả phim đã chạy lỗi trong DB (để vòng lặp không lấy lại mãi)")
     fe.add_argument("-o", "--output", required=True)
     pu = sub.add_parser("push", help="đẩy kết quả lên policy-reviews/bulk (mặc định chỉ xem trước)")
     pu.add_argument("--input", required=True, help="CSV input có cột row,title")
@@ -716,9 +719,11 @@ def main(argv=None):
         from . import ethopex as E
         scanned = set() if a.include_scanned else {
             r[0] for r in store.db.execute("SELECT row FROM rc_movie")}
+        if a.skip_errors:
+            scanned |= {r[0] for r in store.db.execute("SELECT row FROM rc_error")}
         movies, st = E.fetch_candidates(a.limit, a.policy, contents=not a.no_contents,
                                         skip_ids=E.load_skip_ids(a.skip_file), scanned=scanned,
-                                        id_div=a.id_div, id_mod=a.id_mod)
+                                        id_div=a.id_div, id_mod=a.id_mod, hl=a.hl)
         E.write_input(movies, a.output)
         for m in movies:
             print(f"{m['row']}\t{m['src']}\t{m['title']}\t{m['url']}")
