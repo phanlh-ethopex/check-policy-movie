@@ -86,7 +86,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY", "")
 MODEL_SCREEN = os.getenv("MODEL_SCREEN", "gemini-3.1-flash-lite")   # soi mọi tập (vai trò Haiku cũ), model rẻ nhất
 MODEL_ESCALATE = os.getenv("MODEL_ESCALATE", "gemini-3.5-flash-lite")  # soi lại ca mơ hồ (vai trò Sonnet cũ); mạnh hơn: gemini-3.8-flash
 ESCALATE_SYNC = _b("ESCALATE_SYNC", False)  # True = chế độ batch nhưng model mạnh gọi trực tiếp (nhanh hơn, giá gấp đôi)
-HAIKU_ONLY = _b("HAIKU_ONLY", False)  # True = chỉ dùng MODEL_SCREEN, không chuyển MODEL_ESCALATE, không ra NEED_REVIEW:
+HAIKU_ONLY = _b("HAIKU_ONLY", True)   # (mặc định bật, quyết định của người dùng 2026-12-09) True = chỉ dùng MODEL_SCREEN, không chuyển MODEL_ESCALATE, không ra NEED_REVIEW:
                                       # tập "chưa chắc" coi như không vi phạm -> phim không có vi phạm rõ = safe;
                                       # chưa chắc Sexual nhưng có violent rõ -> medium (chọn mức nhẹ hơn)
                                       # (giữ tên cũ để .env trên các máy không phải sửa)
