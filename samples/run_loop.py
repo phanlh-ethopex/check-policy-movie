@@ -8,6 +8,8 @@
 - Tự DỪNG (thoát mã 2, in "!!! DỪNG: ...") khi: fetch/run lỗi hoặc thiếu file kết quả; hết hạn mức ngày
   của Gemini (PerDay); quá nhiều 429; tỉ lệ phim lỗi trong vòng > --max-error-rate (vòng đó KHÔNG đẩy);
   đẩy production không báo "Xong: N thành công, 0 lỗi".
+- Phim NetShort bị "chỉ lấy được x/y tập" (chưa risk) được quét lại chậm (BROWSER_TABS=1, BROWSER_GAP=4)
+  trước khi đẩy; vẫn thiếu thì dừng, không đẩy. Nên đặt luôn BROWSER_TABS=1, BROWSER_GAP=4 trong .env.
 - Hết phim not_yet -> thoát mã 0.
 Log từng bước: runs/loop_<stamp>_<k>_{fetch,run,push}.log
 """
@@ -110,6 +112,63 @@ def summary(out):
     return c
 
 
+PARTIAL = re.compile(r"\[dòng (\d+)\][^\n]*chỉ lấy được")
+
+
+def rescan_partial(base, inp, out, text, batch, extra):
+    """NetShort đôi khi chỉ trả một phần danh sách tập (mở trang quá nhanh) -> nhãn bị nhẹ đi.
+    Quét lại các phim đó (trừ phim đã risk: xem thêm tập không làm nhẹ đi) sau khi bỏ danh sách tập
+    đã lưu (work/r<row> chuyển sang work_partial_bak/), rồi ghép kết quả mới vào out.
+    -> số phim vẫn thiếu tập sau khi quét lại (0 = ổn)."""
+    import os
+    import shutil
+    rows = {int(x) for x in PARTIAL.findall(text)}
+    if not rows:
+        return 0
+    with open(out, encoding="utf-8-sig", newline="") as f:
+        res = list(csv.DictReader(f))
+    redo = {int(r["row"]) for r in res if int(r["row"]) in rows and "Sexual" not in (r.get("checking") or "")}
+    print(f"Vòng: {len(rows)} phim thiếu tập, quét lại {len(redo)} phim chưa risk", flush=True)
+    if not redo:
+        return 0
+    bak = ROOT / "work_partial_bak"
+    bak.mkdir(exist_ok=True)
+    for r in redo:
+        src = Path(C.WORK_DIR) / f"r{r}"
+        if not src.is_absolute():
+            src = ROOT / src
+        if src.exists():
+            dst = bak / f"r{r}_{time.strftime('%m%d%H%M%S')}"
+            shutil.move(str(src), str(dst))
+    with open(inp, encoding="utf-8-sig", newline="") as f:
+        rd = csv.DictReader(f)
+        sub = [r for r in rd if int(r["row"]) in redo]
+        fields = rd.fieldnames
+    rinp, rout = Path(f"{base}_redo.csv"), Path(f"{base}_redo_out.csv")
+    with open(rinp, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        w.writerows(sub)
+    env = {**os.environ, "BROWSER_TABS": "1", "BROWSER_GAP": os.environ.get("BROWSER_GAP_SLOW", "4")}
+    cmd = [sys.executable, "-W", "ignore", "-m", "rulecheck", "run", "--input", str(rinp),
+           "--batch" if batch else "--no-batch", "--no-sync", "--output", str(rout), *extra]
+    print("$", " ".join(cmd[4:]), "(BROWSER_TABS=1)", flush=True)
+    with open(f"{base}_redo.log", "w", encoding="utf-8") as lf:
+        p = subprocess.run(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, encoding="utf-8", errors="replace")
+        lf.write(p.stdout)
+    still = {int(x) for x in PARTIAL.findall(p.stdout)}
+    if p.returncode != 0 or not rout.exists():
+        return len(redo)
+    with open(rout, encoding="utf-8-sig", newline="") as f:
+        new = {r["row"]: r for r in csv.DictReader(f)}
+    with open(out, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(res[0].keys()))
+        w.writeheader()
+        w.writerows(new.get(r["row"], r) for r in res)
+    return len(still)
+
+
 _retried = set()
 
 
@@ -175,6 +234,10 @@ def main():
         rc, text = sh(["run", "--input", str(inp), "--batch" if batch else "--no-batch", "--no-sync",
                        "--output", str(out), *extra],
                       f"{base}_run.log", watch=(rows, a.max_cost))
+        if rc == 0 and out.exists() and "PerDay" not in text:
+            left = rescan_partial(base, inp, out, text, batch, extra)
+            if left:
+                stop(f"vòng {k}: {left} phim vẫn thiếu tập sau khi quét lại chậm - không đẩy vòng này")
         cost = round_cost(rows)
         total_cost += cost
         if cost > a.max_cost:
