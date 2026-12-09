@@ -1,10 +1,14 @@
 # rulecheck – Check rule phim (Sexual / dangerous violent, offensive) tiết kiệm token
 
+> **Nhánh `gemini-api`:** bản này gọi **Gemini API** (thư viện `google-genai`) thay cho Claude API. Cần `GEMINI_API_KEY` trong `.env`.
+> Mặc định `MODEL_SCREEN=gemini-3.5-flash-lite` (soi mọi tập, thay Haiku) và `MODEL_ESCALATE=gemini-3.8-flash` (soi lại ca mơ hồ, thay Sonnet); đổi được trong `.env`.
+> Nhãn risk/medium/safe, cột F/G/H, DB và file CSV giữ nguyên định dạng như nhánh `main`. Kiểm tra key: `python samples/check_key.py`.
+
 ## Cài đặt
 ```bash
 # cần Python 3.10+ và ffmpeg trong PATH
 pip install -r requirements.txt
-cp .env.example .env        # điền ANTHROPIC_API_KEY, SHEET_ID, đường dẫn service_account.json
+cp .env.example .env        # điền GEMINI_API_KEY, SHEET_ID, đường dẫn service_account.json
 ```
 Nhớ share Google Sheet cho email của Service Account (quyền Editor).
 
@@ -34,7 +38,7 @@ python -m rulecheck export -o results.csv                # xuất lại toàn b�
 File kết quả có cột `row,url,general,checking,review,n_eps,tokens_in,tokens_out,status` (general/checking/review = F/G/H), UTF-8 có BOM để Excel mở đúng tiếng Việt. `status` = `done` / `NEED_REVIEW` / `error: ...`.
 `--workers 5`: xử lý 5 phim song song, dùng chung model (trên M4 nhanh hơn ~1,7 lần so với 1 luồng).
 Phát hiện có mức độ `clear`/`borderline`; chỉ `clear` vào cột G/H.
-Thử không tốn API: `python samples/run_mock.py run --input samples/real.csv --free 3 --no-sync` (Claude giả lập).
+Thử không tốn API: `python samples/run_mock.py run --input samples/real.csv --free 3 --no-sync` (Gemini giả lập).
 
 ### Lấy phim từ Ethopex và đẩy kết quả
 ```bash
@@ -58,9 +62,9 @@ python -m rulecheck push --input runs/batch.csv          # xem trước; thêm -
 | 3 | Trích 3s/frame + lọc trùng pHash (giữ mốc thời gian gốc) | `frames.extract_frames`, `frames.dedup` |
 | 4 | Lọc sơ bộ trên máy: NudeNet + CLIP + Whisper + `keywords.txt` | `prefilter.py` |
 | 5 | Lưới 4×4 cho frame bị gắn cờ, 6×6 cho frame còn lại (vẫn đủ 100%) | `frames.make_grids` |
-| 6 | Haiku soi trước, Sonnet chỉ xử lý ca `uncertain`; prompt caching | `llm.py`, `pipeline._pending` |
+| 6 | model soi nhanh soi trước, model mạnh chỉ xử lý ca `uncertain`; Gemini tự cache ngầm phần system prompt | `llm.py`, `pipeline._pending` |
 | 7 | Batch API (mặc định), chạy theo đợt khi dừng sớm, có lưu batch id để chạy tiếp | `llm.submit/wait/results` |
-| 8 | Model trả JSON qua tool bắt buộc; code ghép chuỗi G/H | `llm.TOOL`, `pipeline.aggregate` |
+| 8 | Model trả JSON theo schema bắt buộc (`response_json_schema`); code ghép chuỗi G/H | `llm.TOOL`, `pipeline.aggregate` |
 
 Kết quả lưu ở các bảng `rc_episode`, `rc_movie`, `rc_batch` trong `trangtinh2_pipeline.db`. Các bảng này tách riêng, không đụng schema cũ. Khi chạy lại, những tập đã có kết quả sẽ được bỏ qua.
 
@@ -68,6 +72,6 @@ Kết quả lưu ở các bảng `rc_episode`, `rc_movie`, `rc_batch` trong `tra
 - **Resolver:** ReelShort và DramaBox đọc `__NEXT_DATA__` rồi tìm khóa theo kiểu đệ quy. Nếu link video không có sẵn trong payload trang (phải gọi thêm API theo từng tập), hãy bổ sung vào `resolvers.py`, hoặc dùng `--meta meta.json`.
 - **NetShort:** đặt hàm handshake RSA/AES hiện có vào `netshort_client.py` với tên `episode_info(short_play_id) -> dict`.
 - **Ngưỡng lọc:** `CLIP_THRESHOLD`, `NUDE_CLASSES`, `PHASH_THRESHOLD`. Nên chạy trên vài phim đã biết kết quả để chỉnh. Ngưỡng thấp thì an toàn hơn nhưng tốn hơn.
-- **Prompt caching:** system prompt hiện khoảng 700 token, có thể thấp hơn ngưỡng cache tối thiểu của model nên chưa được giảm giá. Nếu thêm ví dụ vào prompt thì phần cache mới phát huy tác dụng.
+- **Cache:** Gemini tự cache ngầm (implicit caching) khi phần đầu yêu cầu giống nhau và đủ dài; system prompt hiện ~700 token nên có thể chưa đủ ngưỡng.
 - **Thiếu model cục bộ:** nếu NudeNet/CLIP không cài được, mọi frame (đã lọc trùng) sẽ đi vào lưới 4×4. Vẫn chạy đúng, chỉ tốn hơn.
-- **Ca còn mơ hồ sau Sonnet:** được ghi `[Tập N: cần người xem lại – ...]` trong cột H.
+- **Ca còn mơ hồ sau model mạnh:** được ghi `[Tập N: cần người xem lại – ...]` trong cột H.

@@ -1,4 +1,4 @@
-"""Chạy CLI rulecheck nhưng thay lời gọi Claude bằng kết quả giả lập (không cần API key).
+"""Chạy CLI rulecheck nhưng thay lời gọi Gemini bằng kết quả giả lập (không cần API key).
 
   python samples/run_mock.py run --input samples/movies.csv --free 3 --no-sync
 Chạy thật thì bỏ wrapper:  python -m rulecheck run --input samples/movies.csv --free 3
@@ -34,7 +34,8 @@ CALLS = []
 
 def fake_call(p, model):
     params = llm.build_params(p, model)  # kiểm tra payload dựng được (ảnh base64 hợp lệ)
-    n_img = sum(1 for b in params["messages"][0]["content"] if b["type"] == "image")
+    n_img = sum(1 for b in params["contents"][0]["parts"] if "inline_data" in b)
+    llm._rest_request(params)  # kiểm tra dựng được dòng JSONL cho batch
     row = int(re.search(r"/r(\d+)/", (p["flag_grids"] + p["confirm_grids"])[0]).group(1))
     kind = "escalate" if model == C.MODEL_ESCALATE else "screen"
     CALLS.append((row, p["ep"], model, n_img))
@@ -60,7 +61,7 @@ def fake_results(bid, model):
 
 
 if __name__ == "__main__":
-    # Dùng y hệt CLI thật, chỉ thay lời gọi Claude (thường + Batch) bằng kết quả giả lập:
+    # Dùng y hệt CLI thật, chỉ thay lời gọi Gemini (thường + Batch) bằng kết quả giả lập:
     #   python samples/run_mock.py run --input samples/movies.csv --free 3 --no-sync
     llm.call = fake_call
     llm.submit, llm.wait, llm.results = fake_submit, (lambda bid: None), fake_results

@@ -1,5 +1,5 @@
-"""Bước 1 (gọi API độc lập từng tập), 6 (Haiku -> Sonnet + prompt caching),
-7 (Batch API), 8 (output JSON ngắn qua tool bắt buộc)."""
+"""Bước 1 (gọi API độc lập từng tập), 6 (model soi nhanh -> model mạnh cho ca mơ hồ),
+7 (Batch API), 8 (output JSON ngắn theo schema bắt buộc). Dùng Gemini API (google-genai)."""
 import base64
 import json
 import logging
@@ -15,11 +15,17 @@ _client_lock = threading.Lock()
 
 
 def client():
+    """Key lấy từ GEMINI_API_KEY (hoặc GOOGLE_API_KEY) trong .env."""
     global _client
     with _client_lock:
         if _client is None:
-            import anthropic
-            _client = anthropic.Anthropic(max_retries=6)
+            from google import genai
+            from google.genai import types
+            _client = genai.Client(
+                api_key=C.GEMINI_API_KEY or None,
+                http_options=types.HttpOptions(
+                    timeout=C.API_TIMEOUT_SEC * 1000,
+                    retry_options=types.HttpRetryOptions(attempts=6, initial_delay=2, max_delay=60)))
     return _client
 
 
@@ -41,7 +47,7 @@ MỐC THAM CHIẾU ĐỂ NHẤT QUÁN
 - Nắm cổ áo, xô đẩy, tát không chảy máu: borderline. Bóp cổ, siết cổ, đánh hội đồng, máu chảy từ vết thương: clear.
 
 QUY TẮC TRẢ LỜI
-- Luôn trả lời bằng cách gọi công cụ report_episode đúng 1 lần, kể cả khi không có phát hiện (findings rỗng). Không viết thêm văn bản ngoài lời gọi công cụ.
+- Luôn trả lời bằng đúng 1 đối tượng JSON theo schema đã cho, kể cả khi không có phát hiện (findings rỗng). Không viết thêm văn bản ngoài JSON.
 - Mỗi phát hiện phải ghi severity:
   "clear" = thấy rõ trên hình/lời thoại và ĐẠT tiêu chí SEXUAL/VIOLENT ở trên.
   "borderline" = có yếu tố liên quan nhưng chưa tới ngưỡng (vd: không có máu, chỉ đe dọa chung chung, gợi cảm nhẹ, trang phục hở vừa phải). Nếu mô tả của bạn cần các cụm "không có máu", "không rõ", "chưa thấy", "vừa phải", "không lộ liễu" thì đó là borderline, KHÔNG phải clear (trừ lời thoại kích dục/tục tĩu: vẫn là clear dù hình ảnh không lộ liễu).
@@ -52,7 +58,7 @@ QUY TẮC TRẢ LỜI
 
 TOOL = {
     "name": "report_episode",
-    "description": "Báo cáo kết quả kiểm duyệt của một tập phim.",
+    "description": "Kết quả kiểm duyệt của một tập phim (Gemini trả về JSON đúng schema này).",
     "input_schema": {
         "type": "object",
         "properties": {
@@ -78,46 +84,83 @@ TOOL = {
         "required": ["findings", "uncertain", "uncertain_category", "uncertain_note"],
         "additionalProperties": False,
     },
-    # Sonnet 5.5 / Opus 5.5 không cho ép tool_choice -> dùng auto + strict để giữ JSON đúng schema
-    "strict": True,
 }
 
 
 def _img(path):
-    return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-            "data": base64.b64encode(Path(path).read_bytes()).decode()}}
+    return {"inline_data": {"mime_type": "image/jpeg", "data": Path(path).read_bytes()}}
+
+
+# Phim cần kiểm duyệt nội dung nhạy cảm: tắt bộ lọc an toàn của Gemini để model xem và báo cáo được.
+# (Nội dung cấm tuyệt đối vẫn có thể bị chặn -> parse() coi như refusal, tập được ghi "cần xem tay".)
+SAFETY = [{"category": c, "threshold": "OFF"} for c in (
+    "HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
+    "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")]
+
+SCHEMA = TOOL["input_schema"]
 
 
 def _model_opts(model):
-    """Haiku soi nhanh: tắt thinking (không tốn token suy nghĩ, không bị cắt ở MAX_TOKENS).
-    Sonnet xử lý ca mơ hồ: Sonnet 5.5 không cho tắt thinking -> để adaptive, effort thấp,
-    và nới max_tokens vì token suy nghĩ cũng tính vào đó."""
+    """Model soi nhanh: suy nghĩ ít (SCREEN_THINKING). Model mạnh cho ca mơ hồ: ESCALATE_EFFORT.
+    Với Gemini, max_output_tokens tính cả token suy nghĩ."""
     if model == C.MODEL_ESCALATE:
-        return {"max_tokens": C.ESCALATE_MAX_TOKENS, "output_config": {"effort": C.ESCALATE_EFFORT}}
-    return {"max_tokens": C.MAX_TOKENS, "thinking": {"type": "disabled"}}
+        level, mx = C.ESCALATE_EFFORT, C.ESCALATE_MAX_TOKENS
+    else:
+        level, mx = C.SCREEN_THINKING, C.MAX_TOKENS
+    out = {"max_output_tokens": mx}
+    if level:
+        out["thinking_config"] = {"thinking_level": level}
+    return out
 
 
 def build_params(p, model):
+    """-> {"model", "contents", "config"} theo kiểu google-genai (snake_case)."""
     where = (f"đoạn {p['span'][0]}–{p['span'][1]} của video gốc (nhãn mm:ss là thời gian trong video gốc)"
              if p.get("span") else f"thời lượng ~{p['duration']}")
-    content = [{"type": "text", "text":
-                f"Tập {p['ep']}, {where}. Bộ lọc cục bộ: {p['flag_summary']}."}]
+    parts = [{"text": f"Tập {p['ep']}, {where}. Bộ lọc cục bộ: {p['flag_summary']}."}]
     if p["flag_grids"]:
-        content.append({"type": "text", "text": f"{len(p['flag_grids'])} lưới frame bị gắn cờ:"})
-        content += [_img(g) for g in p["flag_grids"]]
+        parts.append({"text": f"{len(p['flag_grids'])} lưới frame bị gắn cờ:"})
+        parts += [_img(g) for g in p["flag_grids"]]
     if p["confirm_grids"]:
-        content.append({"type": "text", "text": f"{len(p['confirm_grids'])} lưới frame còn lại:"})
-        content += [_img(g) for g in p["confirm_grids"]]
+        parts.append({"text": f"{len(p['confirm_grids'])} lưới frame còn lại:"})
+        parts += [_img(g) for g in p["confirm_grids"]]
     if p.get("transcript"):
-        content.append({"type": "text", "text": "Lời thoại tự động:\n" + p["transcript"]})
+        parts.append({"text": "Lời thoại tự động:\n" + p["transcript"]})
     return {
         "model": model,
-        **_model_opts(model),
-        # cache_control: chỉ có hiệu lực khi phần cố định đủ dài theo ngưỡng tối thiểu của model
-        "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
-        "tools": [TOOL],
-        "tool_choice": {"type": "auto"},
-        "messages": [{"role": "user", "content": content}],
+        # system cố định đặt đầu -> Gemini tự cache ngầm (implicit caching), không cần khai báo
+        "contents": [{"role": "user", "parts": parts}],
+        "config": {
+            "system_instruction": SYSTEM,
+            "response_mime_type": "application/json",
+            "response_json_schema": SCHEMA,
+            "safety_settings": SAFETY,
+            **_model_opts(model),
+        },
+    }
+
+
+def _rest_request(params):
+    """Chuyển build_params sang định dạng REST (camelCase) cho file JSONL của Batch API."""
+    cfg = params["config"]
+    parts = []
+    for pt in params["contents"][0]["parts"]:
+        if "inline_data" in pt:
+            d = pt["inline_data"]
+            parts.append({"inlineData": {"mimeType": d["mime_type"],
+                                         "data": base64.b64encode(d["data"]).decode()}})
+        else:
+            parts.append({"text": pt["text"]})
+    gen = {"responseMimeType": cfg["response_mime_type"],
+           "responseJsonSchema": cfg["response_json_schema"],
+           "maxOutputTokens": cfg["max_output_tokens"]}
+    if "thinking_config" in cfg:
+        gen["thinkingConfig"] = {"thinkingLevel": cfg["thinking_config"]["thinking_level"].upper()}
+    return {
+        "contents": [{"role": "user", "parts": parts}],
+        "systemInstruction": {"parts": [{"text": cfg["system_instruction"]}]},
+        "safetySettings": cfg["safety_settings"],
+        "generationConfig": gen,
     }
 
 
@@ -133,9 +176,9 @@ def stops_movie(r):
 
 
 def needs_escalation(r):
-    """Chuyển Sonnet khi Haiku chưa chắc về một loại vi phạm mà tập chưa có phát hiện clear.
+    """Chuyển model mạnh khi model soi nhanh chưa chắc về một loại vi phạm mà tập chưa có phát hiện clear.
     Chưa chắc về loại đã có rồi thì không đổi kết quả cột G -> không tốn thêm tiền.
-    HAIKU_ONLY: không bao giờ chuyển; phần "chưa chắc" bị bỏ qua (xem config.HAIKU_ONLY)."""
+    HAIKU_ONLY (= chỉ dùng model soi nhanh): không bao giờ chuyển; phần "chưa chắc" bị bỏ qua."""
     if C.HAIKU_ONLY:
         return False
     if C.ESCALATE_ON_FINDINGS and clear_findings(r):
@@ -147,70 +190,123 @@ def needs_escalation(r):
     return cat not in have  # "none" (vd lỗi/refusal/bị cắt) vẫn chuyển
 
 
-def parse(msg, model):
+_REFUSAL = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY",
+            "IMAGE_PROHIBITED_CONTENT", "RECITATION", "MODEL_ARMOR"}
+
+
+def _name(x):
+    return getattr(x, "name", None) or (str(x) if x else None)
+
+
+def _valid(out):
+    if not isinstance(out, dict) or not isinstance(out.get("findings"), list):
+        return False
+    for f in out["findings"]:
+        if not isinstance(f, dict) or f.get("category") not in ("sexual", "violent") \
+                or not all(isinstance(f.get(k), str) for k in ("start", "end", "description")):
+            return False
+        if f.get("severity") not in ("clear", "borderline"):
+            return False
+    return True
+
+
+def parse(resp, model):
+    """resp: google.genai.types.GenerateContentResponse -> dict cùng định dạng như bản Claude."""
+    cand = (resp.candidates or [None])[0]
+    finish = _name(cand.finish_reason) if cand is not None else None
+    block = _name(resp.prompt_feedback.block_reason) if resp.prompt_feedback else None
+    text = ""
+    if cand is not None and cand.content and cand.content.parts:
+        text = "".join(pt.text for pt in cand.content.parts if pt.text and not pt.thought)
     out = None
-    for b in msg.content:
-        if b.type == "tool_use" and b.name == TOOL["name"]:
-            out = dict(b.input)
-            break
-    stop = getattr(msg, "stop_reason", None)
-    if stop in ("refusal", "max_tokens") or out is None:
-        # refusal/max_tokens: kết quả tool (nếu có) có thể bị cắt dở -> không tin
-        why = {"refusal": "model từ chối xử lý (refusal)",
-               "max_tokens": "câu trả lời bị cắt do hết max_tokens"}.get(stop, "model không gọi report_episode")
+    if text:
+        try:
+            out = json.loads(text)
+        except ValueError:
+            out = None
+    stop = None
+    if block or finish in _REFUSAL:
+        stop = "refusal"
+    elif finish == "MAX_TOKENS":
+        stop = "max_tokens"
+    if stop or not _valid(out):
+        # refusal/max_tokens: JSON (nếu có) có thể bị cắt dở -> không tin
+        why = {"refusal": f"model từ chối/bị chặn ({block or finish})",
+               "max_tokens": "câu trả lời bị cắt do hết max_tokens"}.get(stop, "model không trả JSON đúng schema")
         out = {"findings": [], "uncertain": True, "uncertain_category": "none",
                "uncertain_note": f"{why}, cần xem tay"}
-        out["stop_reason"] = stop
-    out.setdefault("findings", [])
+        out["stop_reason"] = stop or finish
     out.setdefault("uncertain", False)
-    u = msg.usage
-    out["usage"] = {"in": u.input_tokens, "out": u.output_tokens,
-                    "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0,
-                    "cache_write": getattr(u, "cache_creation_input_tokens", 0) or 0}
+    out.setdefault("uncertain_category", "none")
+    out.setdefault("uncertain_note", "")
+    u = resp.usage_metadata
+    cached = (u.cached_content_token_count or 0) if u else 0
+    out["usage"] = {"in": max(0, ((u.prompt_token_count or 0) if u else 0) - cached),
+                    "out": ((u.candidates_token_count or 0) + (u.thoughts_token_count or 0)) if u else 0,
+                    "cache_read": cached, "cache_write": 0}
     out["model"] = model
     out["final"] = model == C.MODEL_ESCALATE or not needs_escalation(out)
     return out
 
 
 def call(p, model):
-    return parse(client().messages.create(**build_params(p, model)), model)
+    params = build_params(p, model)
+    return parse(client().models.generate_content(**params), model)
 
 
-# ---------- Batch API ----------
-def _create_batch(reqs):
-    """Gửi 1 batch; bị 429 (giới hạn tổ chức 50 request/phút) thì chờ 30-60s rồi thử lại, tối đa 6 lần."""
+# ---------- Batch API (file JSONL) ----------
+def _is_429(e):
+    return getattr(e, "code", None) == 429
+
+
+def _create_batch(lines, model):
+    """Ghi JSONL -> upload -> tạo batch. Bị 429 thì chờ 30-60s rồi thử lại, tối đa 6 lần."""
     import random
-    import anthropic
-    for i in range(6):
-        try:
-            return client().messages.batches.create(requests=reqs).id
-        except anthropic.RateLimitError:
-            if i == 5:
-                raise
-            w = 30 + random.uniform(0, 30)
-            log.warning("Gửi batch bị giới hạn 50 request/phút, chờ %.0fs rồi thử lại", w)
-            time.sleep(w)
+    import tempfile
+    from google.genai import errors
+    d = Path(C.WORK_DIR) / "batches"
+    d.mkdir(parents=True, exist_ok=True)
+    fd, path = tempfile.mkstemp(suffix=".jsonl", dir=d)
+    try:
+        with open(fd, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+        for i in range(6):
+            try:
+                up = client().files.upload(file=path, config={"display_name": Path(path).name,
+                                                              "mime_type": "jsonl"})
+                return client().batches.create(model=model, src=up.name,
+                                               config={"display_name": f"rulecheck-{Path(path).stem}"}).name
+            except errors.ClientError as e:
+                if not _is_429(e) or i == 5:
+                    raise
+                w = 30 + random.uniform(0, 30)
+                log.warning("Gửi batch bị giới hạn tốc độ (429), chờ %.0fs rồi thử lại", w)
+                time.sleep(w)
+    finally:
+        Path(path).unlink(missing_ok=True)
 
 
 def submit(items, model):
-    """items: [(custom_id, payload)] -> [batch_id]"""
+    """items: [(custom_id, payload)] -> [batch_name]"""
     ids, chunk, size = [], [], 0
     for cid, p in items:
-        req = {"custom_id": cid, "params": build_params(p, model)}
-        sz = len(json.dumps(req))
-        if chunk and (size + sz > C.BATCH_MAX_BYTES or len(chunk) >= 10000):
-            ids.append(_create_batch(chunk))
+        line = json.dumps({"key": cid, "request": _rest_request(build_params(p, model))},
+                          ensure_ascii=False) + "\n"
+        sz = len(line.encode())
+        if chunk and size + sz > C.BATCH_MAX_BYTES:
+            ids.append(_create_batch(chunk, model))
             chunk, size = [], 0
-        chunk.append(req)
+        chunk.append(line)
         size += sz
     if chunk:
-        ids.append(_create_batch(chunk))
+        ids.append(_create_batch(chunk, model))
     return ids
 
 
 def _net_errors():
-    import anthropic
-    return (anthropic.APIConnectionError, anthropic.APITimeoutError, anthropic.InternalServerError)
+    import httpx
+    from google.genai import errors
+    return (errors.ServerError, httpx.TransportError)
 
 
 _poll_lock = threading.Lock()
@@ -218,8 +314,7 @@ _poll_next = [0.0]
 
 
 def _poll_slot():
-    """Giới hạn chung số lần hỏi trạng thái batch (mọi luồng cộng lại) <= API_POLL_RPM/phút,
-    để nhiều phim chờ batch cùng lúc không vượt giới hạn request/phút của tổ chức."""
+    """Giới hạn chung số lần hỏi trạng thái batch (mọi luồng cộng lại) <= API_POLL_RPM/phút."""
     gap = 60.0 / max(1, C.API_POLL_RPM)
     with _poll_lock:
         now = time.time()
@@ -229,51 +324,43 @@ def _poll_slot():
         time.sleep(t - now)
 
 
+_DONE = {"JOB_STATE_SUCCEEDED", "JOB_STATE_FAILED", "JOB_STATE_CANCELLED", "JOB_STATE_EXPIRED"}
 _waiting = set()          # batch đang có luồng chờ
-_ended = set()            # batch đã xong (đã thấy processing_status == "ended")
+_ended = set()            # batch đã xong (thành công hoặc hỏng)
 _cv = threading.Condition()
 _poller = [None]
 
 
 def _poll_once():
-    """1 vòng hỏi: batches.list (mỗi request thấy tới 100 batch mới nhất) cho tới khi thấy hết
-    batch đang chờ; batch cũ hơn mà vẫn chưa thấy thì hỏi riêng (retrieve)."""
+    """1 vòng hỏi: batches.get cho từng batch đang chờ (đi theo nhịp _poll_slot)."""
     with _cv:
         want = set(_waiting) - _ended
     if not want:
         return
-    c = client().with_options(max_retries=0)
-    seen, done, pages = set(), set(), 0
-    _poll_slot()
-    page = c.messages.batches.list(limit=100)
-    while True:
-        pages += 1
-        for b in page.data:
-            seen.add(b.id)
-            if b.processing_status == "ended":
-                done.add(b.id)
-        if want <= seen or pages >= 5 or not page.has_next_page():
-            break
+    done = set()
+    for bid in want:
         _poll_slot()
-        page = page.get_next_page()
-    for bid in want - seen:
-        _poll_slot()
-        if c.messages.batches.retrieve(bid).processing_status == "ended":
+        if _name(client().batches.get(name=bid).state) in _DONE:
             done.add(bid)
     with _cv:
-        _ended.update(done & want)
+        _ended.update(done)
         left = len(_waiting - _ended)
         _cv.notify_all()
-    log.info("Hỏi trạng thái batch: %d xong, %d đang chờ (%d request list)", len(done & want), left, pages)
+    log.info("Hỏi trạng thái batch: %d xong, %d đang chờ", len(done), left)
 
 
 def _poll_loop():
-    import anthropic
+    from google.genai import errors
     while True:
         try:
             _poll_once()
-        except _net_errors() + (anthropic.RateLimitError,) as e:
+        except _net_errors() as e:
             log.warning("Chưa hỏi được trạng thái batch (%s), thử lại sau %ss", type(e).__name__, C.BATCH_POLL_SEC)
+        except errors.ClientError as e:
+            if _is_429(e):
+                log.warning("Hỏi trạng thái batch bị 429, thử lại sau %ss", C.BATCH_POLL_SEC)
+            else:
+                log.exception("Lỗi khi hỏi trạng thái batch, thử lại sau %ss", C.BATCH_POLL_SEC)
         except Exception:
             log.exception("Lỗi khi hỏi trạng thái batch, thử lại sau %ss", C.BATCH_POLL_SEC)
         with _cv:
@@ -282,9 +369,8 @@ def _poll_loop():
 
 
 def wait(bid):
-    """Chờ batch xong. Một luồng chung hỏi trạng thái mọi batch đang chờ bằng batches.list
-    (1 request thấy tới 100 batch) -> nhiều phim chờ cùng lúc không vượt giới hạn request/phút.
-    Mạng lỗi / 429 thì luồng hỏi tự thử lại (batch vẫn chạy phía Anthropic)."""
+    """Chờ batch xong. Một luồng chung hỏi trạng thái mọi batch đang chờ.
+    Mạng lỗi / 429 thì luồng hỏi tự thử lại (batch vẫn chạy phía Google)."""
     with _cv:
         if bid in _ended:
             return
@@ -298,19 +384,26 @@ def wait(bid):
 
 
 def _fetch_results(bid, tries=10):
-    """Tải kết quả batch. Đi chung nhịp _poll_slot với luồng hỏi trạng thái để nhiều batch xong
-    cùng lúc không dồn quá 50 request/phút; bị 429 thì chờ 30-60s rồi thử lại."""
+    """-> (state, [dòng JSONL kết quả]). Bị 429 / lỗi mạng thì chờ rồi thử lại."""
     import random
-    import anthropic
+    from google.genai import errors
     for i in range(tries):
         try:
             _poll_slot()
-            return list(client().messages.batches.results(bid))
-        except anthropic.RateLimitError:
-            if i == tries - 1:
+            job = client().batches.get(name=bid)
+            state = _name(job.state)
+            if state != "JOB_STATE_SUCCEEDED":
+                return state, (job.error and str(job.error)), []
+            if job.dest and job.dest.inlined_responses:
+                return state, None, [{"key": (r.metadata or {}).get("key"), "_obj": r}
+                                     for r in job.dest.inlined_responses]
+            raw = client().files.download(file=job.dest.file_name)
+            return state, None, [json.loads(ln) for ln in raw.decode("utf-8").splitlines() if ln.strip()]
+        except errors.ClientError as e:
+            if not _is_429(e) or i == tries - 1:
                 raise
             w = 30 + random.uniform(0, 30)
-            log.warning("Tải kết quả batch %s bị giới hạn 50 request/phút, chờ %.0fs", bid, w)
+            log.warning("Tải kết quả batch %s bị 429, chờ %.0fs", bid, w)
             time.sleep(w)
         except _net_errors() as e:
             if i == tries - 1:
@@ -320,9 +413,21 @@ def _fetch_results(bid, tries=10):
 
 
 def results(bid, model):
-    for e in _fetch_results(bid):
-        if e.result.type == "succeeded":
-            yield e.custom_id, parse(e.result.message, model)
+    """Batch hỏng/hết hạn: không trả gì -> các tập đó vẫn chưa có kết quả, vòng sau gửi lại."""
+    from google.genai import types
+    state, err, rows = _fetch_results(bid)
+    if state != "JOB_STATE_SUCCEEDED":
+        log.warning("Batch %s kết thúc với trạng thái %s: %s", bid, state, err)
+        return
+    for row in rows:
+        cid = row.get("key")
+        if "_obj" in row:
+            resp, e = row["_obj"].response, row["_obj"].error
         else:
-            log.warning("Batch %s / %s: %s", bid, e.custom_id, e.result.type)
-            yield e.custom_id, None
+            resp = types.GenerateContentResponse.model_validate(row["response"]) if row.get("response") else None
+            e = row.get("error") or row.get("status")
+        if resp is not None:
+            yield cid, parse(resp, model)
+        else:
+            log.warning("Batch %s / %s: %s", bid, cid, e)
+            yield cid, None

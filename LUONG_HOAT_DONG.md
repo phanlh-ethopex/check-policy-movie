@@ -22,9 +22,9 @@ Tài liệu này giải thích chương trình chạy thế nào từ lúc nhậ
  └─────────────┬───────────────┘  → ghép lưới ảnh
                ▼
  ┌─────────────────────────────┐
- │ B3. Claude soi từng tập      │  ★ PHẦN DUY NHẤT TỐN TIỀN API ★
- │     (llm.py)                 │  Vòng 1: Haiku 5.5 soi mọi tập
- │                              │  Vòng 2: Sonnet 5.5 chỉ soi tập Haiku chưa chắc
+ │ B3. Gemini soi từng tập      │  ★ PHẦN DUY NHẤT TỐN TIỀN API ★
+ │     (llm.py)                 │  Vòng 1: Gemini 3.5 Flash-Lite soi mọi tập
+ │                              │  Vòng 2: Gemini 3.8 Flash chỉ soi tập model soi nhanh chưa chắc
  └─────────────┬───────────────┘
                ▼
  ┌─────────────────────────────┐
@@ -49,24 +49,24 @@ Ba model chạy trên máy. Chúng **không kết luận phim vi phạm hay khô
 |---|---|---|
 | **NudeNet** | Tìm vùng hở hang trên từng khung (ngực, mông, bộ phận nhạy cảm…) | Gắn cờ `nude` cho khung |
 | **CLIP** | So mỗi khung với các mô tả như "cảnh nóng trên giường", "vết thương chảy máu", "dí súng vào đầu"… | Gắn cờ `clip:sexual` / `clip:violent` nếu điểm ≥ 0,55 |
-| **Whisper** (model `tiny`) | Nghe tiếng phim, chuyển thành lời thoại có mốc thời gian. **Chỉ chạy khi nền tảng không có phụ đề rời** | Bản lời thoại gửi kèm cho Claude; câu nào trúng `keywords.txt` thì gắn cờ `speech` cho các khung quanh nó (±3 giây) |
+| **Whisper** (model `tiny`) | Nghe tiếng phim, chuyển thành lời thoại có mốc thời gian. **Chỉ chạy khi nền tảng không có phụ đề rời** | Bản lời thoại gửi kèm cho Gemini; câu nào trúng `keywords.txt` thì gắn cờ `speech` cho các khung quanh nó (±3 giây) |
 
-Cờ có thể báo nhầm. Khung không bị gắn cờ **vẫn được gửi cho Claude**, chỉ là ở dạng ảnh nhỏ hơn.
+Cờ có thể báo nhầm. Khung không bị gắn cờ **vẫn được gửi cho Gemini**, chỉ là ở dạng ảnh nhỏ hơn.
 
-### 2b. Claude (tốn tiền API, là phần ra kết luận)
+### 2b. Gemini (tốn tiền API, là phần ra kết luận)
 
-Claude chỉ làm **một việc**: xem một tập phim và báo cáo các đoạn vi phạm.
+Gemini chỉ làm **một việc**: xem một tập phim và báo cáo các đoạn vi phạm.
 
-Mỗi tập được gửi thành **một lần gọi API riêng**. Các tập không biết gì về nhau, và Claude không thấy thông tin tên hay thể loại phim.
+Mỗi tập được gửi thành **một lần gọi API riêng**. Các tập không biết gì về nhau, và Gemini không thấy thông tin tên hay thể loại phim.
 
-**Claude nhận vào:**
+**Gemini nhận vào:**
 - Dòng mở đầu: số tập, thời lượng, tóm tắt bộ lọc trên máy (ví dụ `clip:violent×10, speech×3`).
 - **Lưới 4×4:** các khung bị gắn cờ cùng 1 khung trước và 1 khung sau mỗi khung. Ảnh to, khoảng 115 token mỗi khung.
 - **Lưới 6×6:** toàn bộ các khung còn lại. Ảnh nhỏ, khoảng 50 token mỗi khung.
 - Mỗi ô ảnh có nhãn vàng `mm:ss` ghi thời điểm của khung đó.
 - Lời thoại tự động. Dòng có `(!)` là dòng trúng từ khóa.
 
-**Claude phải làm:**
+**Gemini phải làm:**
 1. Đối chiếu với tiêu chí trong prompt:
    - **SEXUAL:** cảnh quan hệ hoặc mô phỏng; trang phục hở hang vượt ngưỡng; động chạm khiêu khích; bị chuốc thuốc kích dục; lời thoại tục tĩu, kích dục.
    - **VIOLENT:** vết thương hở rỉ máu, máu bắn, thi thể; dí súng, dao cứa cổ tay, dọa tự sát; ngược đãi người yếu thế hoặc trẻ em; lời thoại miệt thị người khuyết tật, sỉ nhục cực đoan.
@@ -81,9 +81,9 @@ Mỗi tập được gửi thành **một lần gọi API riêng**. Các tập k
    - ảnh quá nhỏ hoặc mờ để nhìn rõ;
    - nếu đó đúng là vi phạm, nó thuộc một loại (sexual/violent) mà tập này **chưa có** phát hiện `clear` nào.
 
-   Phân vân giữa `clear` và `borderline` thì Claude tự quyết, không dùng `uncertain`.
+   Phân vân giữa `clear` và `borderline` thì Gemini tự quyết, không dùng `uncertain`.
 
-**Claude trả về** bằng cách gọi công cụ `report_episode`, dữ liệu là JSON cố định (`strict`, nên luôn đúng định dạng):
+**Gemini trả về** một đối tượng JSON theo schema bắt buộc (`response_json_schema`, nên luôn đúng định dạng):
 ```json
 {
   "findings": [
@@ -99,17 +99,17 @@ Mỗi tập được gửi thành **một lần gọi API riêng**. Các tập k
 
 **Hai vòng soi:**
 
-| | Vòng 1: Haiku 5.5 | Vòng 2: Sonnet 5.5 |
+| | Vòng 1: Gemini 3.5 Flash-Lite | Vòng 2: Gemini 3.8 Flash |
 |---|---|---|
 | Soi những tập nào | Tất cả các tập | Chỉ các tập vòng 1 chưa chắc về một loại vi phạm **chưa có** trong tập, hoặc bị từ chối, bị cắt giữa chừng, lỗi |
-| Suy nghĩ (thinking) | Tắt | Bật ở mức thấp (`effort: low`) |
-| Giới hạn đầu ra | 2.000 token (trước là 800: tập nhiều phát hiện bị cắt giữa chừng nên phải chuyển Sonnet) | 4.000 token, tính cả phần suy nghĩ |
-| Giá (cho mỗi 1 triệu token, vào / ra) | 0,10 / 0,50 USD | 2 / 10 USD |
+| Suy nghĩ (thinking) | Mức thấp (`SCREEN_THINKING=low`) | Mức thấp (`ESCALATE_EFFORT=low`) |
+| Giới hạn đầu ra (tính cả suy nghĩ) | 4.000 token | 8.000 token |
+| Giá (mỗi 1 triệu token, vào / ra; Batch rẻ hơn 50%) | 0,30 / 2,50 USD | 0,75 / 3,75 USD tới 31/12/2026, sau đó 1,50 / 7,50 USD |
 
-- **Kết quả Sonnet là chốt.** Nếu Sonnet vẫn chưa chắc thì tập đó được ghi "cần người xem lại".
+- **Kết quả model mạnh là chốt.** Nếu model mạnh vẫn chưa chắc thì tập đó được ghi "cần người xem lại".
 - **Vòng 3:** chỉ thử lại những tập bị lỗi mạng hoặc lỗi API.
-- **Giữ lại kết quả Haiku:** khi Sonnet ghi đè, kết quả Haiku được lưu vào trường `history` của tập trong DB, để biết vì sao tập đó phải chuyển Sonnet.
-- **Xác nhận mọi phát hiện bằng Sonnet:** đặt `ESCALATE_ON_FINDINGS=1`. Mặc định tắt.
+- **Giữ lại kết quả model soi nhanh:** khi model mạnh ghi đè, kết quả model soi nhanh được lưu vào trường `history` của tập trong DB, để biết vì sao tập đó phải chuyển model mạnh.
+- **Xác nhận mọi phát hiện bằng model mạnh:** đặt `ESCALATE_ON_FINDINGS=1`. Mặc định tắt.
 
 ### 2c. Những việc AI **không** làm (code tự làm)
 - Lấy tên phim, thể loại, tóm tắt, số tập miễn phí → cột F.
@@ -168,18 +168,18 @@ Thứ tự xử lý mỗi tập:
 
 Tập nào đã có `payload.json` thì lần chạy sau dùng lại, không tải lại.
 
-### B3. Claude soi (`llm.py`, `pipeline.screen`)
+### B3. Gemini soi (`llm.py`, `pipeline.screen`)
 
 **Mặc định: Batch API + dừng khi đã chắc chắn là `risk` (có cảnh Sexual).**
 
 | Chế độ | Cách bật | Cách chạy |
 |---|---|---|
-| **Batch + dừng sớm** (mặc định) | không cần cờ | Chạy **theo đợt, kiểu dây chuyền theo từng phim** (`STREAM=1`): mỗi phim tự chuẩn bị đợt của mình (5 tập, `WAVE_SIZE`) rồi gửi **batch riêng** cho Haiku; phim này chờ batch thì máy vẫn chuẩn bị phim khác (không phải đợi cả lô). Luồng **tải** (`IO_WORKERS`, chờ mạng) tách khỏi luồng **xử lý** (`--workers`, nặng CPU) nên tập sau được tải trong lúc tập trước đang xử lý. Trong lúc chờ batch, đợt sau được **chuẩn bị trước với ưu tiên thấp** (chỉ dùng phần máy rảnh; phim dừng thì phần chưa chạy bị hủy) — không tốn thêm token, vẫn giảm 50% của batch. (`STREAM=0` = cách cũ: mọi phim chung một đợt.) Số ít tập (~3%) cần Sonnet soi lại thì được **gọi trực tiếp** (4 lượt song song), không phải chờ thêm một lượt batch. Phim có phát hiện **Sexual** mức `clear` thì dừng; các phim còn lại (kể cả phim mới có bạo lực) sang đợt sau. Mỗi phim xong trong **tối đa 3 đợt** (`MAX_WAVES`): phim ≤15 tập đi 5 tập/đợt, phim dài hơn thì mỗi đợt nhiều tập hơn (48 tập → 16 tập/đợt). |
+| **Batch + dừng sớm** (mặc định) | không cần cờ | Chạy **theo đợt, kiểu dây chuyền theo từng phim** (`STREAM=1`): mỗi phim tự chuẩn bị đợt của mình (5 tập, `WAVE_SIZE`) rồi gửi **batch riêng** cho model soi nhanh; phim này chờ batch thì máy vẫn chuẩn bị phim khác (không phải đợi cả lô). Luồng **tải** (`IO_WORKERS`, chờ mạng) tách khỏi luồng **xử lý** (`--workers`, nặng CPU) nên tập sau được tải trong lúc tập trước đang xử lý. Trong lúc chờ batch, đợt sau được **chuẩn bị trước với ưu tiên thấp** (chỉ dùng phần máy rảnh; phim dừng thì phần chưa chạy bị hủy) — không tốn thêm token, vẫn giảm 50% của batch. (`STREAM=0` = cách cũ: mọi phim chung một đợt.) Số ít tập (~3%) cần model mạnh soi lại thì được **gọi trực tiếp** (4 lượt song song), không phải chờ thêm một lượt batch. Phim có phát hiện **Sexual** mức `clear` thì dừng; các phim còn lại (kể cả phim mới có bạo lực) sang đợt sau. Mỗi phim xong trong **tối đa 3 đợt** (`MAX_WAVES`): phim ≤15 tập đi 5 tập/đợt, phim dài hơn thì mỗi đợt nhiều tập hơn (48 tập → 16 tập/đợt). |
 | Batch, soi đủ | `--no-stop-on-first` | Chuẩn bị hết các tập rồi gửi một batch. |
 | Gọi thường + dừng sớm | `--no-batch` | Từng tập một: chuẩn bị, soi, có cảnh Sexual thì dừng. Có kết quả ngay. |
 | Gọi thường, soi đủ | `--no-batch --no-stop-on-first` | Chuẩn bị và soi từng phim, có kết quả ngay. |
 
-- **Batch:** giá rẻ hơn khoảng 50% nhưng phải chờ Anthropic xử lý, thường vài phút mỗi batch.
+- **Batch:** giá rẻ hơn khoảng 50% nhưng phải chờ Google xử lý, thường vài phút mỗi batch.
   - **Tắt máy giữa chừng:** lần chạy sau sẽ **tự lấy kết quả batch còn dở** trước khi gửi gì mới, nên không bị trả tiền 2 lần. Cũng có thể chạy `collect` để lấy riêng.
 - **Lưu kết quả:** kết quả từng tập được lưu vào bảng `rc_episode` ngay khi có. Tập đã có kết quả cuối thì lần sau bỏ qua.
 
@@ -243,7 +243,7 @@ row,url,free
 ## 5. Lệnh thường dùng
 
 ```bash
-# chạy thật (cần ANTHROPIC_API_KEY trong .env) – mặc định: Batch + dừng khi gặp Sexual (risk)
+# chạy thật (cần GEMINI_API_KEY trong .env) – mặc định: Batch + dừng khi gặp Sexual (risk)
 PATH="$PWD/.venv/ffbin:$PATH" .venv/bin/python -m rulecheck run --input movies.csv --workers 5 --no-sync
 
 # soi đủ mọi tập (G/H đầy đủ nhất)
@@ -257,7 +257,7 @@ PATH="$PWD/.venv/ffbin:$PATH" .venv/bin/python -m rulecheck run --input movies.c
 # xuất lại toàn bộ kết quả trong DB
 ... -m rulecheck export -o results.csv
 
-# chạy thử KHÔNG tốn tiền (Claude giả lập)
+# chạy thử KHÔNG tốn tiền (Gemini giả lập)
 ... samples/run_mock.py run --input samples/real.csv --free 3 --no-sync
 ```
 
@@ -268,11 +268,11 @@ PATH="$PWD/.venv/ffbin:$PATH" .venv/bin/python -m rulecheck run --input movies.c
 | Hạng mục | Con số |
 |---|---|
 | Token đầu vào mỗi tập | ~4.300 (ảnh ~3.100 + prompt ~700 + lời thoại ~300) |
-| Tiền API mỗi phim (~10 tập) | ~0,02 USD; dùng Batch ~0,01 USD |
+| Tiền API mỗi phim (~10 tập) | chưa đo lại với Gemini (số cũ với Claude: ~0,02 USD; Batch ~0,01 USD) |
 | Thời gian chuẩn bị trên máy | ~11 giây mỗi tập (~2 phút mỗi phim) khi chạy 1 luồng |
 | Số phim trong 5 tiếng | ~150 phim (1 luồng), ~250 phim (`--workers 5`); giới hạn là tốc độ máy, không phải tiền |
 
-**Chạy song song `--workers N`:** N phim được xử lý cùng lúc, mỗi phim một luồng. Các model chỉ nạp một lần rồi dùng chung, và lõi CPU được chia đều giữa các luồng. Đo trên 6 phim × 3 tập (Claude giả lập):
+**Chạy song song `--workers N`:** N phim được xử lý cùng lúc, mỗi phim một luồng. Các model chỉ nạp một lần rồi dùng chung, và lõi CPU được chia đều giữa các luồng. Đo trên 6 phim × 3 tập (Gemini giả lập):
 
 | Số luồng | Thời gian | Nhanh hơn |
 |---|---|---|
@@ -280,9 +280,9 @@ PATH="$PWD/.venv/ffbin:$PATH" .venv/bin/python -m rulecheck run --input movies.c
 | 3 | 133 giây | 1,5 lần |
 | 5 | 121 giây | 1,7 lần |
 
-Không nhanh gấp N lần vì Whisper và CLIP vốn đã dùng nhiều lõi CPU. Phần lợi chủ yếu đến từ việc tải video và chờ Claude trả lời chồng lên nhau. Với Claude thật, mỗi lần gọi phải chờ vài giây, nên mức lợi có thể cao hơn. `--workers` dùng được cùng `--stop-on-first` và `--batch`.
+Không nhanh gấp N lần vì Whisper và CLIP vốn đã dùng nhiều lõi CPU. Phần lợi chủ yếu đến từ việc tải video và chờ Gemini trả lời chồng lên nhau. Với Gemini thật, mỗi lần gọi phải chờ vài giây, nên mức lợi có thể cao hơn. `--workers` dùng được cùng `--stop-on-first` và `--batch`.
 
-Tiền API tính riêng ở Claude Console, **không dùng quota của gói Claude Pro**.
+Tiền API tính riêng ở Google AI Studio, **không dùng quota của gói Gemini của công ty**.
 
 ---
 
@@ -297,21 +297,21 @@ Tiền API tính riêng ở Claude Console, **không dùng quota của gói Clau
 | `YT_SUB_LANGS` | `en-orig,en,.*-orig` | Thứ tự ưu tiên ngôn ngữ phụ đề YouTube |
 | `WHISPER_BEAM` | 1 | Giải mã nhanh: nhanh hơn ~40% so với 5, lời thoại giống ~99% (đo trên ReelShort/DramaBox) |
 | `WHISPER_DEVICE` | cpu | `mps` = GPU Mac (thử nghiệm), chỉ nhanh thêm ~4% khi chạy 5 luồng |
-| `ESCALATE_SYNC` | 1 | Chế độ batch: Sonnet gọi trực tiếp thay vì chờ thêm một lượt batch (mất giảm giá 50% cho vài % số tập) |
+| `ESCALATE_SYNC` | 1 | Chế độ batch: model mạnh gọi trực tiếp thay vì chờ thêm một lượt batch (mất giảm giá 50% cho vài % số tập) |
 | `WHISPER_MODEL` | tiny | Nhanh hơn `base` ~1,8 lần (đo trên tập thật); tiếng Anh nghe gần như base, chỉ sai vài tên riêng/từ hiếm. `base`/`small` chính xác hơn nhưng chậm hơn |
-| `ESCALATE_EFFORT` | low | Mức suy nghĩ của Sonnet |
+| `ESCALATE_EFFORT` | low | Mức suy nghĩ của model mạnh |
 | `DEFAULT_BATCH` | 1 | Mặc định dùng Batch API (`--no-batch` để tắt cho một lần chạy) |
 | `DEFAULT_STOP_ON_FIRST` | 1 | Mặc định dừng khi gặp Sexual mức clear (`--no-stop-on-first` để soi đủ) |
 | `WAVE_SIZE` | 5 | Batch + dừng sớm: số tập **tối thiểu** mỗi phim trong một đợt. Nhỏ hơn thì tiết kiệm hơn nhưng nhiều đợt hơn, chờ lâu hơn |
 | `MAX_WAVES` | 3 | Số đợt tối đa mỗi phim; cỡ đợt = max(`WAVE_SIZE`, ⌈số tập / `MAX_WAVES`⌉) |
-| `MAX_TOKENS` | 2000 | Giới hạn đầu ra của Haiku |
-| `ESCALATE_ON_FINDINGS` | 0 | Bật = cho Sonnet xác nhận lại mọi phát hiện của Haiku |
+| `MAX_TOKENS` | 4000 | Giới hạn đầu ra của model soi nhanh |
+| `ESCALATE_ON_FINDINGS` | 0 | Bật = cho model mạnh xác nhận lại mọi phát hiện của model soi nhanh |
 | `WORKERS` | 5 | Số luồng xử lý nặng CPU: trích khung, Whisper, NudeNet/CLIP, ghép lưới (giống `--workers`). 5 nhanh hơn 1 khoảng 1,75 lần |
 | `STREAM` | 1 | Batch + dừng sớm chạy dây chuyền theo từng phim (0 = đợt chung kiểu cũ) |
 | `IO_WORKERS` | 8 | Số luồng tải video/phụ đề cùng lúc (chờ mạng, gần như không tốn CPU) |
 | `MOVIES_IN_FLIGHT` | 150 | Số phim đang chạy dở cùng lúc (mỗi phim có batch riêng). Đặt cao để khi batch chậm máy vẫn có phim khác để xử lý, không đứng chờ. Máy đầy tải xử lý ~30 tập/phút ≈ 350 phim/giờ (lô NetShort/ReelShort ~5 tập/phim nhờ dừng sớm) |
 | `BATCH_POLL_SEC` | 20 | Bao lâu hỏi trạng thái batch một lần. Một luồng chung hỏi mọi batch đang chờ bằng `batches.list` (1 request thấy tới 100 batch), nên chờ nhiều batch cùng lúc vẫn ít request |
-| `API_POLL_RPM` | 20 | Trần số request hỏi trạng thái batch mỗi phút. Tài khoản Anthropic giới hạn **50 request/phút** cho mọi lệnh gọi (gửi batch, hỏi batch, Sonnet); vượt thì lỗi 429 — luồng hỏi tự chờ rồi thử lại |
+| `API_POLL_RPM` | 30 | Trần số request hỏi trạng thái / tải kết quả batch mỗi phút; bị 429 thì luồng hỏi tự chờ rồi thử lại |
 | `YT_RES` | 360 | YouTube/Dailymotion: tải bản ~360p |
 | `CLIP_DEVICE` | auto | CLIP chạy GPU Mac (`mps`) nếu có |
 | `NUDE_COREML` | 1 | NudeNet chạy qua Core ML |
@@ -322,9 +322,9 @@ Tiền API tính riêng ở Claude Console, **không dùng quota của gói Clau
 ---
 
 ## 8. Hạn chế hiện tại
-- **Chưa chạy với Claude thật:** các lần thử đều dùng Claude giả lập, nên chất lượng phát hiện và số token thực tế **chưa được kiểm chứng**.
+- **Chưa chạy với Gemini thật:** các lần thử đều dùng Gemini giả lập, nên chất lượng phát hiện và số token thực tế **chưa được kiểm chứng**.
 - **NetShort chưa có resolver.**
 - **YouTube cần `yt-dlp` mới:** YouTube hay đổi cơ chế chặn. Khi tải video bị lỗi 403, chạy `brew upgrade yt-dlp`. Video khung ngang tốn nhiều token hơn phim dọc: video 20 phút khoảng 31.000 token ảnh, tương đương khoảng 10 tập ReelShort.
 - **Bản chuẩn bị lưu theo `row`:** nếu đổi link của một dòng đã chạy, cần xóa `work/r<row>/` trước khi chạy lại.
 - **CLIP dễ gắn cờ cảnh tối:** phim kiểu người sói hoặc nhiều cảnh tối bị gắn cờ khoảng 70% khung, nên tốn hơn phim thường.
-- **Claude có thể từ chối:** những tập này được ghi `NEED_REVIEW` để người xem lại.
+- **Gemini có thể từ chối:** những tập này được ghi `NEED_REVIEW` để người xem lại.

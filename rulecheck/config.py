@@ -81,17 +81,21 @@ TRANSCRIPT_MAX_CHARS = _i("TRANSCRIPT_MAX_CHARS", 2500)
 FLAG_COLS, FLAG_ROWS, FLAG_TILE_W = 4, 4, _i("FLAG_TILE_W", 220)            # ~115 token/frame
 CONFIRM_COLS, CONFIRM_ROWS, CONFIRM_TILE_W = 6, 6, _i("CONFIRM_TILE_W", 146)  # ~50 token/frame
 
-# --- Bước 6–8: model ---
-MODEL_SCREEN = os.getenv("MODEL_SCREEN", "claude-haiku-5-5")
-MODEL_ESCALATE = os.getenv("MODEL_ESCALATE", "claude-sonnet-5-5")
-ESCALATE_SYNC = _b("ESCALATE_SYNC", True)  # chế độ batch: Sonnet (ít tập) gọi trực tiếp, khỏi chờ thêm 1 lượt batch
-HAIKU_ONLY = _b("HAIKU_ONLY", False)  # True = Haiku kết luận luôn, không chuyển Sonnet, không ra NEED_REVIEW:
-                                      # tập Haiku "chưa chắc" coi như không vi phạm -> phim không có vi phạm rõ = safe;
+# --- Bước 6–8: model (Gemini API) ---
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY", "")
+MODEL_SCREEN = os.getenv("MODEL_SCREEN", "gemini-3.5-flash-lite")   # soi mọi tập (vai trò Haiku cũ)
+MODEL_ESCALATE = os.getenv("MODEL_ESCALATE", "gemini-3.8-flash")    # soi lại ca mơ hồ (vai trò Sonnet cũ)
+ESCALATE_SYNC = _b("ESCALATE_SYNC", True)  # chế độ batch: model mạnh (ít tập) gọi trực tiếp, khỏi chờ thêm 1 lượt batch
+HAIKU_ONLY = _b("HAIKU_ONLY", False)  # True = chỉ dùng MODEL_SCREEN, không chuyển MODEL_ESCALATE, không ra NEED_REVIEW:
+                                      # tập "chưa chắc" coi như không vi phạm -> phim không có vi phạm rõ = safe;
                                       # chưa chắc Sexual nhưng có violent rõ -> medium (chọn mức nhẹ hơn)
-ESCALATE_ON_FINDINGS =_b("ESCALATE_ON_FINDINGS", False)  # True = cho Sonnet xác nhận mọi phát hiện
-MAX_TOKENS = _i("MAX_TOKENS", 2000)                     # Haiku, thinking tắt (800 bị cắt khi nhiều phát hiện)
-ESCALATE_MAX_TOKENS = _i("ESCALATE_MAX_TOKENS", 4000)   # Sonnet, gồm cả token suy nghĩ
-ESCALATE_EFFORT = os.getenv("ESCALATE_EFFORT", "low")   # low | medium | high
+                                      # (giữ tên cũ để .env trên các máy không phải sửa)
+ESCALATE_ON_FINDINGS =_b("ESCALATE_ON_FINDINGS", False)  # True = cho model mạnh xác nhận mọi phát hiện
+SCREEN_THINKING = os.getenv("SCREEN_THINKING", "low")      # thinking_level của MODEL_SCREEN (để rỗng = mặc định của model)
+MAX_TOKENS = _i("MAX_TOKENS", 4000)                     # MODEL_SCREEN; Gemini tính cả token suy nghĩ
+ESCALATE_MAX_TOKENS = _i("ESCALATE_MAX_TOKENS", 8000)   # MODEL_ESCALATE, gồm cả token suy nghĩ
+ESCALATE_EFFORT = os.getenv("ESCALATE_EFFORT", "low")   # thinking_level của MODEL_ESCALATE: low | medium | high
+API_TIMEOUT_SEC = _i("API_TIMEOUT_SEC", 300)
 BATCH_POLL_SEC = _i("BATCH_POLL_SEC", 20)
-API_POLL_RPM = _i("API_POLL_RPM", 20)  # trần số request hỏi trạng thái batch/phút (giới hạn tổ chức 50 request/phút gồm cả gửi batch + Sonnet)
-BATCH_MAX_BYTES = _i("BATCH_MAX_BYTES", 180 * 1024 * 1024)
+API_POLL_RPM = _i("API_POLL_RPM", 30)  # trần số request hỏi trạng thái / tải kết quả batch mỗi phút
+BATCH_MAX_BYTES = _i("BATCH_MAX_BYTES", 500 * 1024 * 1024)  # mỗi file JSONL batch (Gemini cho tới 2 GB)
