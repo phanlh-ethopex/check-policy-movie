@@ -478,6 +478,48 @@ def wait(bid):
         _waiting.discard(bid)
 
 
+def _drop_files(job):
+    """Batch đã kết thúc: xoá file JSONL đầu vào (và file kết quả, đã tải về) khỏi kho file Gemini.
+    Kho có trần 20 GB/project dùng chung mọi máy; file chỉ tự hết hạn sau 48 giờ."""
+    for name in (getattr(job.src, "file_name", None) if job.src else None,
+                 getattr(job.dest, "file_name", None) if job.dest else None):
+        if not name:
+            continue
+        try:
+            client().files.delete(name=name)
+        except Exception as e:  # noqa: BLE001  (đã xoá / hết hạn / lỗi mạng: không ảnh hưởng kết quả)
+            log.debug("Không xoá được %s: %s", name, e)
+
+
+def cleanup_finished(batch_ids, dry_run=True):
+    """Dọn file của các batch DO MÁY NÀY GỬI (batch_ids lấy từ rc_batch trong DB của máy) đã kết thúc:
+    xem lại trạng thái từng batch ngay trước khi xoá, chỉ xoá khi đã kết thúc; không đụng batch
+    của máy khác. -> (số file đã/sẽ xoá, số byte)."""
+    sizes = {f.name: int(f.size_bytes or 0) for f in client().files.list(config={"page_size": 100})}
+    n = b = 0
+    for bid in batch_ids:
+        if not str(bid).startswith("batches/"):
+            continue  # batch Claude cũ
+        try:
+            job = client().batches.get(name=bid)
+        except Exception as e:  # noqa: BLE001
+            log.debug("Không đọc được %s: %s", bid, e)
+            continue
+        if _name(job.state) not in _DONE:
+            continue
+        # chỉ file đầu vào: file kết quả có thể máy này chưa tải về (rc_batch còn pending)
+        for name in (getattr(job.src, "file_name", None) if job.src else None,):
+            if name and name in sizes:
+                n += 1
+                b += sizes[name]
+                if not dry_run:
+                    try:
+                        client().files.delete(name=name)
+                    except Exception as e:  # noqa: BLE001
+                        log.debug("Không xoá được %s: %s", name, e)
+    return n, b
+
+
 def _fetch_results(bid, tries=10):
     """-> (state, [dòng JSONL kết quả]). Bị 429 / lỗi mạng thì chờ rồi thử lại."""
     import random
@@ -488,11 +530,15 @@ def _fetch_results(bid, tries=10):
             job = client().batches.get(name=bid)
             state = _name(job.state)
             if state != "JOB_STATE_SUCCEEDED":
+                if state in _DONE:
+                    _drop_files(job)
                 return state, (job.error and str(job.error)), []
             if job.dest and job.dest.inlined_responses:
+                _drop_files(job)
                 return state, None, [{"key": (r.metadata or {}).get("key"), "_obj": r}
                                      for r in job.dest.inlined_responses]
             raw = client().files.download(file=job.dest.file_name)
+            _drop_files(job)
             return state, None, [json.loads(ln) for ln in raw.decode("utf-8").splitlines() if ln.strip()]
         except errors.ClientError as e:
             if not _is_429(e) or i == tries - 1:
