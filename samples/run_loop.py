@@ -245,7 +245,10 @@ def main():
         total_cost += cost
         if cost > a.max_cost:
             stop(f"vòng {k}: chi phí {cost:.3f} USD > {a.max_cost} USD - không đẩy vòng này")
-        per = cost / max(len(rows), 1)
+        # phim bị gỡ / link chết gần như không tốn token -> không tính vào USD/phim (kẻo vòng nhiều phim
+        # bị gỡ kéo trung bình xuống, vòng sau bình thường lại bị dừng nhầm)
+        n_dead = summary(out)["bị gỡ"] if out.exists() else 0
+        per = cost / max(len(rows) - n_dead, 1)
         if per_film and per > 1.5 * (sum(per_film) / len(per_film)):
             stop(f"vòng {k}: {per:.4f} USD/phim > 1,5 lần trung bình các vòng trước - không đẩy vòng này")
         per_film.append(per)
