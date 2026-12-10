@@ -369,8 +369,9 @@ def _create_batch(lines, model):
             try:
                 up = client().files.upload(file=path, config={"display_name": Path(path).name,
                                                               "mime_type": "jsonl"})
+                # batches.get không trả lại src -> ghi tên file đầu vào vào display_name để xoá sau
                 return client().batches.create(model=model.split(",")[0].strip(), src=up.name,
-                                               config={"display_name": f"rulecheck-{Path(path).stem}"}).name
+                                               config={"display_name": "rulecheck-" + up.name}).name
             except errors.ClientError as e:
                 if not _is_429(e) or i == 5:
                     raise
@@ -478,11 +479,24 @@ def wait(bid):
         _waiting.discard(bid)
 
 
+def _src_file(job, by_display=None):
+    """Tên file JSONL đầu vào của batch. batches.get không trả lại src, nên lấy từ display_name:
+    mới: "rulecheck-files/xxx"; cũ: "rulecheck-tmpXXX" <-> file display_name "tmpXXX.jsonl"."""
+    src = getattr(job.src, "file_name", None) if job.src else None
+    if src:
+        return src
+    dn = job.display_name or ""
+    if dn.startswith("rulecheck-files/"):
+        return dn[len("rulecheck-"):]
+    if by_display and dn.startswith("rulecheck-"):
+        return by_display.get(dn[len("rulecheck-"):] + ".jsonl")
+    return None
+
+
 def _drop_files(job):
     """Batch đã kết thúc: xoá file JSONL đầu vào (và file kết quả, đã tải về) khỏi kho file Gemini.
     Kho có trần 20 GB/project dùng chung mọi máy; file chỉ tự hết hạn sau 48 giờ."""
-    for name in (getattr(job.src, "file_name", None) if job.src else None,
-                 getattr(job.dest, "file_name", None) if job.dest else None):
+    for name in (_src_file(job), getattr(job.dest, "file_name", None) if job.dest else None):
         if not name:
             continue
         try:
@@ -492,10 +506,12 @@ def _drop_files(job):
 
 
 def cleanup_finished(batch_ids, dry_run=True):
-    """Dọn file của các batch DO MÁY NÀY GỬI (batch_ids lấy từ rc_batch trong DB của máy) đã kết thúc:
-    xem lại trạng thái từng batch ngay trước khi xoá, chỉ xoá khi đã kết thúc; không đụng batch
-    của máy khác. -> (số file đã/sẽ xoá, số byte)."""
-    sizes = {f.name: int(f.size_bytes or 0) for f in client().files.list(config={"page_size": 100})}
+    """Dọn file JSONL đầu vào của các batch DO MÁY NÀY GỬI (batch_ids lấy từ rc_batch trong DB của máy):
+    xem lại trạng thái từng batch ngay trước khi xoá, chỉ xoá khi batch đã kết thúc; không đụng batch
+    của máy khác, không đụng file kết quả. -> (số file đã/sẽ xoá, số byte)."""
+    files = list(client().files.list(config={"page_size": 100}))
+    sizes = {f.name: int(f.size_bytes or 0) for f in files}
+    by_display = {f.display_name: f.name for f in files if f.display_name}
     n = b = 0
     for bid in batch_ids:
         if not str(bid).startswith("batches/"):
@@ -507,16 +523,15 @@ def cleanup_finished(batch_ids, dry_run=True):
             continue
         if _name(job.state) not in _DONE:
             continue
-        # chỉ file đầu vào: file kết quả có thể máy này chưa tải về (rc_batch còn pending)
-        for name in (getattr(job.src, "file_name", None) if job.src else None,):
-            if name and name in sizes:
-                n += 1
-                b += sizes[name]
-                if not dry_run:
-                    try:
-                        client().files.delete(name=name)
-                    except Exception as e:  # noqa: BLE001
-                        log.debug("Không xoá được %s: %s", name, e)
+        name = _src_file(job, by_display)
+        if name and name in sizes:
+            n += 1
+            b += sizes.pop(name)
+            if not dry_run:
+                try:
+                    client().files.delete(name=name)
+                except Exception as e:  # noqa: BLE001
+                    log.debug("Không xoá được %s: %s", name, e)
     return n, b
 
 
