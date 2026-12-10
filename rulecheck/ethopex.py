@@ -17,6 +17,7 @@
 import csv
 import json
 import logging
+import time
 
 import requests
 
@@ -203,16 +204,39 @@ def _dedupe_titles(items):
     return out
 
 
+PUSH_RETRY_WAITS = (30, 60, 120)  # giây chờ trước mỗi lần gửi lại khi máy chủ 502/503/504/timeout
+_TRANSIENT = {502, 503, 504}
+
+
+def _post_bulk(chunk, offset):
+    """Gửi 1 lô; 502/503/504, timeout, lỗi kết nối -> chờ 30/60/120s rồi gửi lại đúng lô đó.
+    Gửi lại an toàn: backend ghi đè đánh giá theo title (đẩy lại cùng phim chỉ ghi đè cùng giá trị)."""
+    for k, wait in enumerate((0, *PUSH_RETRY_WAITS)):
+        if wait:
+            time.sleep(wait)
+        try:
+            r = requests.post(f"{C.MULTI_API}/api/v2/movie/policy-reviews/bulk",
+                              headers=_headers(), data=json.dumps({"items": chunk}), timeout=120)
+        except (requests.Timeout, requests.ConnectionError) as e:
+            err = f"{type(e).__name__}: {e}"
+        else:
+            if r.status_code not in _TRANSIENT:
+                if r.status_code >= 400:
+                    raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
+                return r.json()
+            err = f"HTTP {r.status_code}: {r.text[:200]}"
+        if k < len(PUSH_RETRY_WAITS):
+            log.warning("Đẩy lô %d-%d lỗi tạm (%s), chờ %ds rồi gửi lại", offset, offset + len(chunk) - 1,
+                        err, PUSH_RETRY_WAITS[k])
+    raise RuntimeError(f"{err} (đã thử {len(PUSH_RETRY_WAITS) + 1} lần)")
+
+
 def push(items):
     """Gửi theo lô <=BULK_MAX (50). -> (ok, failed) gộp từ phản hồi của backend."""
     ok, failed = [], []
     for i in range(0, len(items), BULK_MAX):
         chunk = items[i:i + BULK_MAX]
-        r = requests.post(f"{C.MULTI_API}/api/v2/movie/policy-reviews/bulk",
-                          headers=_headers(), data=json.dumps({"items": chunk}), timeout=120)
-        if r.status_code >= 400:
-            raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
-        body = r.json()
+        body = _post_bulk(chunk, i)
         for x in body.get("ok") or []:
             x["index"] += i
             ok.append(x)
