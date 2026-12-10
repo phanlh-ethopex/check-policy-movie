@@ -94,14 +94,17 @@ def count(path):
 
 
 def summary(out):
-    c = {"risk": 0, "medium": 0, "safe": 0, "lỗi": 0, "tổng": 0}
+    c = {"risk": 0, "medium": 0, "safe": 0, "bị gỡ": 0, "lỗi": 0, "tổng": 0}
     with open(out, encoding="utf-8-sig", newline="") as f:
         for r in csv.DictReader(f):
             if not r.get("row"):
                 continue
             c["tổng"] += 1
             g = r.get("checking") or ""
-            if (r.get("status") or "").startswith("error"):
+            st = r.get("status") or ""
+            if st.startswith("error") and "DeadLinkError" in st:
+                c["bị gỡ"] += 1  # link chết / phim bị gỡ: vẫn đẩy là risk, không tính là lỗi
+            elif st.startswith("error"):
                 c["lỗi"] += 1
             elif "Sexual" in g:
                 c["risk"] += 1
@@ -254,7 +257,7 @@ def main():
         c = summary(out)
         mins = (time.time() - t0) / 60
         print(f"=== Vòng {k}: {mins:.1f} phút | risk {c['risk']} / medium {c['medium']} / safe {c['safe']} | "
-              f"lỗi {c['lỗi']}/{c['tổng']} | 429: {n429} | {cost:.3f} USD (tổng {total_cost:.2f}) | {out}", flush=True)
+              f"bị gỡ {c['bị gỡ']} | lỗi {c['lỗi']}/{c['tổng']} | 429: {n429} | {cost:.3f} USD (tổng {total_cost:.2f}) | {out}", flush=True)
         if "PerDay" in text:
             stop(f"vòng {k}: hết hạn mức ngày của Gemini (PerDay) - chưa đẩy vòng này")
         if n429 > a.max_429:
