@@ -577,11 +577,12 @@ def screen(mans, store, batch):
                     list(ex.map(one, items))
                 continue
             if use_batch:
-                ids = llm.submit([(f"r{row}_e{p['ep']}", p) for row, p in items], model)
-                for bid in ids:
-                    store.add_batch(bid, model)
-                for bid in ids:
-                    collect_batch(store, bid, model)
+                with llm.batch_slot():  # trần số batch đang chạy của máy này
+                    ids = llm.submit([(f"r{row}_e{p['ep']}", p) for row, p in items], model)
+                    for bid in ids:
+                        store.add_batch(bid, model)
+                    for bid in ids:
+                        collect_batch(store, bid, model)
             else:
                 for row, p in items:
                     try:

@@ -102,7 +102,10 @@ def summary(out):
             c["tổng"] += 1
             g = r.get("checking") or ""
             st = r.get("status") or ""
-            if st.startswith("error") and "DeadLinkError" in st:
+            if st.startswith("error") and ("concurrent_batches" in st or "RESOURCE_EXHAUSTED" in st):
+                c["chờ batch"] = c.get("chờ batch", 0) + 1  # hết chỗ batch chung key: không đẩy, vòng sau thử lại
+                c["tổng"] -= 1
+            elif st.startswith("error") and "DeadLinkError" in st:
                 c["bị gỡ"] += 1  # link chết / phim bị gỡ: vẫn đẩy là risk, không tính là lỗi
             elif st.startswith("error"):
                 c["lỗi"] += 1
@@ -256,7 +259,10 @@ def main():
             stop(f"vòng {k}: hết hạn mức ngày của Gemini (PerDay) - chưa đẩy vòng này, chạy lại khi hạn mức reset")
         if rc != 0 or not out.exists():
             stop(f"vòng {k}: run lỗi (mã {rc}) hoặc thiếu {out.name}")
-        n429 = len(re.findall(r"\b429\b|RESOURCE_EXHAUSTED", text))
+        # 429 "quá số batch đang chạy" (chung key 4 máy) đã được chờ và gửi lại -> không tính
+        n429 = sum(1 for ln in text.splitlines() if re.search(r"\b429\b|RESOURCE_EXHAUSTED", ln)
+                   and "concurrent_batches" not in ln and "batchGenerateContent" not in ln
+                   and "đủ số batch chạy cùng lúc" not in ln)
         c = summary(out)
         mins = (time.time() - t0) / 60
         print(f"=== Vòng {k}: {mins:.1f} phút | risk {c['risk']} / medium {c['medium']} / safe {c['safe']} | "

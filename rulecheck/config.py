@@ -105,4 +105,7 @@ CACHE_TTL_SEC = _i("CACHE_TTL_SEC", 3 * 3600)  # cache sống bao lâu; còn < 2
 GEMINI_RPM = _i("GEMINI_RPM", 0)  # trần số lần gọi trực tiếp/phút cho mỗi model (gói miễn phí: 15/phút -> đặt 14, kèm DEFAULT_BATCH=0)
 BATCH_POLL_SEC = _i("BATCH_POLL_SEC", 20)
 API_POLL_RPM = _i("API_POLL_RPM", 30)  # trần số request hỏi trạng thái / tải kết quả batch mỗi phút
+# Gemini giới hạn 100 batch đang chạy cùng lúc cho MỖI KEY (quota generate_content_batch_active_concurrent_batches),
+# 4 máy dùng chung key -> mỗi máy tối đa 20 batch đang chạy (để dư 20 cho lúc gửi lại / máy khác).
+GEMINI_MAX_ACTIVE_BATCHES = _i("GEMINI_MAX_ACTIVE_BATCHES", 20)
 BATCH_MAX_BYTES = _i("BATCH_MAX_BYTES", 500 * 1024 * 1024)  # mỗi file JSONL batch (Gemini cho tới 2 GB)

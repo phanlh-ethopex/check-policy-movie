@@ -354,8 +354,26 @@ def _is_429(e):
     return getattr(e, "code", None) == 429
 
 
+_batch_slots = threading.BoundedSemaphore(max(1, C.GEMINI_MAX_ACTIVE_BATCHES))
+
+
+def batch_slot():
+    """Giữ 1 chỗ trong suốt thời gian 1 batch chạy (gửi -> lấy kết quả): máy này không bao giờ có quá
+    GEMINI_MAX_ACTIVE_BATCHES batch đang chạy; phim khác chờ chỗ trống thay vì bị 429."""
+    return _batch_slots
+
+
+def _is_concurrent_limit(e):
+    return _is_429(e) and "concurrent_batches" in str(e)
+
+
+CONCURRENT_WAITS = (30, 60, 120, 300)  # rồi 300s mỗi lần, tổng tối đa CONCURRENT_MAX_SEC
+CONCURRENT_MAX_SEC = 30 * 60
+
+
 def _create_batch(lines, model):
-    """Ghi JSONL -> upload -> tạo batch. Bị 429 thì chờ 30-60s rồi thử lại, tối đa 6 lần."""
+    """Ghi JSONL -> upload -> tạo batch. Bị 429 thì chờ 30-60s rồi thử lại, tối đa 6 lần.
+    Riêng 429 "quá số batch đang chạy" (cả 4 máy chung key): chờ 30/60/120/300s... tới 30 phút."""
     import random
     import tempfile
     from google.genai import errors
@@ -365,16 +383,26 @@ def _create_batch(lines, model):
     try:
         with open(fd, "w", encoding="utf-8") as f:
             f.writelines(lines)
-        for i in range(6):
+        i = n_conc = 0
+        t0 = time.time()
+        up = None
+        while True:
             try:
-                up = client().files.upload(file=path, config={"display_name": Path(path).name,
+                up = up or client().files.upload(file=path, config={"display_name": Path(path).name,
                                                               "mime_type": "jsonl"})
                 # batches.get không trả lại src -> ghi tên file đầu vào vào display_name để xoá sau
                 return client().batches.create(model=model.split(",")[0].strip(), src=up.name,
                                                config={"display_name": "rulecheck-" + up.name}).name
             except errors.ClientError as e:
+                if _is_concurrent_limit(e) and time.time() - t0 < CONCURRENT_MAX_SEC:
+                    w = CONCURRENT_WAITS[min(n_conc, len(CONCURRENT_WAITS) - 1)] + random.uniform(0, 10)
+                    n_conc += 1
+                    log.warning("Key đã đủ số batch chạy cùng lúc (cả các máy), chờ %.0fs rồi gửi lại", w)
+                    time.sleep(w)
+                    continue
                 if not _is_429(e) or i == 5:
                     raise
+                i += 1
                 w = 30 + random.uniform(0, 30)
                 log.warning("Gửi batch bị giới hạn tốc độ (429), chờ %.0fs rồi thử lại", w)
                 time.sleep(w)
