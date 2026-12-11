@@ -428,9 +428,15 @@ def submit(items, model):
 
 
 def _net_errors():
-    import httpx
     from google.genai import errors
-    return (errors.ServerError, httpx.TransportError)
+    try:
+        import httpx  # có thể không có trong venv (google-genai bản cũ dùng requests)
+        net = (httpx.TransportError,)
+    except ImportError:
+        net = ()
+    import requests
+    return (errors.ServerError, requests.exceptions.ConnectionError, requests.exceptions.Timeout,
+            ConnectionError, TimeoutError) + net
 
 
 _poll_lock = threading.Lock()
