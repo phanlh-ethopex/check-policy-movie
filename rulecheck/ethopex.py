@@ -204,8 +204,8 @@ def _dedupe_titles(items):
     return out
 
 
-PUSH_RETRY_WAITS = (30, 60, 120)  # giây chờ trước mỗi lần gửi lại khi máy chủ 502/503/504/timeout
-_TRANSIENT = {502, 503, 504}
+PUSH_RETRY_WAITS = (30, 60, 120)  # giây chờ trước mỗi lần gửi lại khi máy chủ 5xx/52x (Cloudflare)/timeout
+_TRANSIENT = {500, 502, 503, 504, 520, 521, 522, 523, 524}  # 52x: lỗi Cloudflare trước production
 
 
 def _post_bulk(chunk, offset):
