@@ -95,7 +95,7 @@ def count(path):
 
 def summary(out, retried=()):
     """retried: phim đang thử lại lần cuối (đã lỗi ở lượt trước) -> lỗi lại thì tính "lỗi lại", không tính vào tỉ lệ lỗi."""
-    c = {"risk": 0, "medium": 0, "safe": 0, "bị gỡ": 0, "lỗi": 0, "tổng": 0, "lỗi lại": 0}
+    c = {"risk": 0, "medium": 0, "safe": 0, "bị gỡ": 0, "không xem được": 0, "lỗi": 0, "tổng": 0, "lỗi lại": 0}
     with open(out, encoding="utf-8-sig", newline="") as f:
         for r in csv.DictReader(f):
             if not r.get("row"):
@@ -108,6 +108,9 @@ def summary(out, retried=()):
                 c["tổng"] -= 1
             elif st.startswith("error") and "DeadLinkError" in st:
                 c["bị gỡ"] += 1  # link chết / phim bị gỡ: vẫn đẩy là risk, không tính là lỗi
+            elif st.startswith("error") and ("Không lấy được tập miễn phí" in st or "BỎ QUA: video dài" in st):
+                c["không xem được"] += 1  # không có tập miễn phí / video quá dài: không đẩy, không tính là lỗi
+                c["tổng"] -= 1
             elif st.startswith("error") and int(r["row"]) in retried:
                 c["lỗi lại"] += 1
                 c["tổng"] -= 1
@@ -270,7 +273,7 @@ def main():
         c = summary(out, _retried)
         mins = (time.time() - t0) / 60
         print(f"=== Vòng {k}: {mins:.1f} phút | risk {c['risk']} / medium {c['medium']} / safe {c['safe']} | "
-              f"bị gỡ {c['bị gỡ']} | lỗi {c['lỗi']}/{c['tổng']} (+{c['lỗi lại']} phim thử lại vẫn lỗi) | 429: {n429} | {cost:.3f} USD (tổng {total_cost:.2f}) | {out}", flush=True)
+              f"bị gỡ {c['bị gỡ']} | không xem được {c['không xem được']} | lỗi {c['lỗi']}/{c['tổng']} (+{c['lỗi lại']} phim thử lại vẫn lỗi) | 429: {n429} | {cost:.3f} USD (tổng {total_cost:.2f}) | {out}", flush=True)
         if "PerDay" in text:
             stop(f"vòng {k}: hết hạn mức ngày của Gemini (PerDay) - chưa đẩy vòng này")
         if n429 > a.max_429:
