@@ -6,7 +6,7 @@
 - Phim đã quét hoặc đã lỗi trong DB được bỏ qua (fetch --skip-errors) nên vòng lặp không lấy lại mãi.
   --retry-errors: mỗi phim lỗi được thử lại đúng 1 lần (xóa khỏi rc_error trước khi fetch vòng sau).
 - Tự DỪNG (thoát mã 2, in "!!! DỪNG: ...") khi: fetch/run lỗi hoặc thiếu file kết quả; hết hạn mức ngày
-  của Gemini (PerDay); quá nhiều 429; tỉ lệ phim lỗi trong vòng > --max-error-rate (vòng đó KHÔNG đẩy);
+  của Gemini (PerDay); quá nhiều 429; tỉ lệ phim lỗi trong vòng > --max-error-rate (vòng đó KHÔNG đẩy; bỏ qua với lượt dưới 20 phim);
   đẩy production không báo "Xong: N thành công, 0 lỗi".
 - Phim NetShort bị "chỉ lấy được x/y tập" (chưa risk) được quét lại chậm (BROWSER_TABS=1, BROWSER_GAP=4)
   trước khi đẩy; vẫn thiếu thì dừng, không đẩy. Nên đặt luôn BROWSER_TABS=1, BROWSER_GAP=4 trong .env.
@@ -203,6 +203,9 @@ def release_errors():
         db.close()
 
 
+SMALL_ROUND = 20  # lượt ít phim hơn mức này không áp dụng --max-error-rate
+
+
 def main():
     argv = sys.argv[1:]
     extra = argv[argv.index("--") + 1:] if "--" in argv else []
@@ -296,7 +299,8 @@ def main():
         if a.forever and n < a.size and not viewed and not c["bị gỡ"]:
             print(f"=== Vòng {k}: không có phim nào quét được ({n} phim), không đẩy", flush=True)
             continue
-        if c["tổng"] and c["lỗi"] / c["tổng"] > a.max_error_rate:
+        # lượt nhỏ (vd vài phim mới sau khi nghỉ): 1-2 phim lỗi đã quá 20% -> bỏ chốt này, phim lỗi vẫn không đẩy
+        if n >= SMALL_ROUND and c["tổng"] and c["lỗi"] / c["tổng"] > a.max_error_rate:
             stop(f"vòng {k}: tỉ lệ lỗi {c['lỗi']}/{c['tổng']} > {a.max_error_rate:.0%} - không đẩy vòng này")
         if a.push:
             rc, text = sh(["push", "--input", str(inp), "--yes"], f"{base}_push.log")
