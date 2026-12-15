@@ -1,7 +1,7 @@
 """Chạy liên tục theo vòng: lấy N phim not_yet (chia máy theo content_id) -> soi -> (tùy chọn) đẩy production.
 
     python samples/run_loop.py --id-div 4 --id-mod 0 --hl en --size 100 [--max-rounds 1] [--push] [--batch|--no-batch]
-                               [--retry-errors] [--max-429 50] [--max-error-rate 0.2] [-- <tham số thêm cho run>]
+                               [--forever --idle-hours 4] [--retry-errors] [--max-429 50] [--max-error-rate 0.2] [-- <tham số thêm cho run>]
 
 - Phim đã quét hoặc đã lỗi trong DB được bỏ qua (fetch --skip-errors) nên vòng lặp không lấy lại mãi.
   --retry-errors: mỗi phim lỗi được thử lại đúng 1 lần (xóa khỏi rc_error trước khi fetch vòng sau).
@@ -10,7 +10,9 @@
   đẩy production không báo "Xong: N thành công, 0 lỗi".
 - Phim NetShort bị "chỉ lấy được x/y tập" (chưa risk) được quét lại chậm (BROWSER_TABS=1, BROWSER_GAP=4)
   trước khi đẩy; vẫn thiếu thì dừng, không đẩy. Nên đặt luôn BROWSER_TABS=1, BROWSER_GAP=4 trong .env.
-- Hết phim not_yet -> thoát mã 0.
+- Bỏ --id-div/--id-mod: quét mọi phim (có --hl thì chỉ lấy từ contents, không lấy movie-running).
+- Hết phim not_yet -> thoát mã 0; với --forever thì nghỉ --idle-hours giờ rồi lấy phim lại, lặp mãi.
+  Khi đó vòng cuối danh sách (ít hơn --size phim) không có phim nào để đẩy không bị tính là lỗi.
 Log từng bước: runs/loop_<stamp>_<k>_{fetch,run,push}.log
 """
 import argparse
@@ -206,11 +208,13 @@ def main():
     extra = argv[argv.index("--") + 1:] if "--" in argv else []
     argv = argv[:argv.index("--")] if "--" in argv else argv
     ap = argparse.ArgumentParser()
-    ap.add_argument("--id-div", type=int, required=True)
-    ap.add_argument("--id-mod", type=int, required=True)
+    ap.add_argument("--id-div", type=int, help="chia việc nhiều máy; bỏ trống = mọi phim")
+    ap.add_argument("--id-mod", type=int)
     ap.add_argument("--hl", default="en")
     ap.add_argument("--size", type=int, default=100)
     ap.add_argument("--max-rounds", type=int, default=0, help="0 = tới khi hết phim")
+    ap.add_argument("--forever", action="store_true", help="hết phim thì nghỉ --idle-hours rồi chạy lại, lặp mãi")
+    ap.add_argument("--idle-hours", type=float, default=4)
     ap.add_argument("--push", action="store_true", help="đẩy production (--yes) sau mỗi vòng")
     ap.add_argument("--batch", action=argparse.BooleanOptionalAction, default=None,
                     help="dùng Batch API (rẻ 50%%, cần gói trả phí); mặc định theo DEFAULT_BATCH trong .env")
@@ -219,13 +223,16 @@ def main():
     ap.add_argument("--max-error-rate", type=float, default=0.2)
     ap.add_argument("--max-cost", type=float, default=0.5, help="USD/vòng: vượt thì dừng ngay, không đẩy vòng đó")
     a = ap.parse_args(argv)
+    if (a.id_div is None) != (a.id_mod is None):
+        ap.error("--id-div và --id-mod phải đi cùng nhau")
+    split = ["--id-div", str(a.id_div), "--id-mod", str(a.id_mod)] if a.id_div else []
 
     runs = ROOT / "runs"
     runs.mkdir(exist_ok=True)
     stamp = time.strftime("%m%d_%H%M")
     k = 0
     total_cost = 0.0
-    per_film = []
+    seen_cost = seen_films = 0  # các vòng trước: chi phí và số phim đã xem được
     while not a.max_rounds or k < a.max_rounds:
         k += 1
         t0 = time.time()
@@ -233,14 +240,19 @@ def main():
         inp, out = Path(f"{base}.csv"), Path(f"{base}_out.csv")
         if a.retry_errors:
             release_errors()
-        rc, _ = sh(["fetch", "--limit", str(a.size), "--id-div", str(a.id_div), "--id-mod", str(a.id_mod),
+        rc, _ = sh(["fetch", "--limit", str(a.size), *split,
                     "--hl", a.hl, "--skip-errors", "-o", str(inp)], f"{base}_fetch.log")
         if rc != 0:
             stop(f"vòng {k}: fetch lỗi (mã {rc})")
         n = count(inp)
         if n == 0:
-            print(f"Vòng {k}: hết phim not_yet, xong.", flush=True)
-            return
+            if not a.forever:
+                print(f"Vòng {k}: hết phim not_yet, xong.", flush=True)
+                return
+            wake = time.strftime("%d/%m %H:%M", time.localtime(time.time() + a.idle_hours * 3600))
+            print(f"--- Vòng {k}: {time.strftime('%d/%m %H:%M')} hết phim quét được, nghỉ {a.idle_hours:g} giờ, chạy lại lúc {wake}", flush=True)
+            time.sleep(a.idle_hours * 3600)
+            continue
         batch = C.DEFAULT_BATCH if a.batch is None else a.batch
         with open(inp, encoding="utf-8-sig", newline="") as f:
             rows = {int(r["row"]) for r in csv.DictReader(f) if r.get("row")}
@@ -255,13 +267,16 @@ def main():
         total_cost += cost
         if cost > a.max_cost:
             stop(f"vòng {k}: chi phí {cost:.3f} USD > {a.max_cost} USD - không đẩy vòng này")
-        # phim bị gỡ / link chết gần như không tốn token -> không tính vào USD/phim (kẻo vòng nhiều phim
-        # bị gỡ kéo trung bình xuống, vòng sau bình thường lại bị dừng nhầm)
-        n_dead = summary(out)["bị gỡ"] if out.exists() else 0
-        per = cost / max(len(rows) - n_dead, 1)
-        if per_film and per > 1.5 * (sum(per_film) / len(per_film)):
-            stop(f"vòng {k}: {per:.4f} USD/phim > 1,5 lần trung bình các vòng trước - không đẩy vòng này")
-        per_film.append(per)
+        # chỉ chia cho phim đã xem được: phim bị gỡ / không có tập miễn phí / lỗi gần như không tốn token,
+        # tính vào thì trung bình bị kéo xuống và vòng sau bình thường lại bị dừng nhầm
+        c = summary(out, _retried) if out.exists() else None
+        viewed = c["risk"] + c["medium"] + c["safe"] if c else 0
+        if viewed:
+            per = cost / viewed
+            if seen_cost and per > 1.5 * seen_cost / seen_films:
+                stop(f"vòng {k}: {per:.4f} USD/phim > 1,5 lần trung bình các vòng trước - không đẩy vòng này")
+            seen_cost += cost
+            seen_films += viewed
         if "PerDay" in text:
             stop(f"vòng {k}: hết hạn mức ngày của Gemini (PerDay) - chưa đẩy vòng này, chạy lại khi hạn mức reset")
         if rc != 0 or not out.exists():
@@ -270,7 +285,6 @@ def main():
         n429 = sum(1 for ln in text.splitlines() if re.search(r"\b429\b|RESOURCE_EXHAUSTED", ln)
                    and "concurrent_batches" not in ln and "batchGenerateContent" not in ln
                    and "đủ số batch chạy cùng lúc" not in ln)
-        c = summary(out, _retried)
         mins = (time.time() - t0) / 60
         print(f"=== Vòng {k}: {mins:.1f} phút | risk {c['risk']} / medium {c['medium']} / safe {c['safe']} | "
               f"bị gỡ {c['bị gỡ']} | không xem được {c['không xem được']} | lỗi {c['lỗi']}/{c['tổng']} (+{c['lỗi lại']} phim thử lại vẫn lỗi) | 429: {n429} | {cost:.3f} USD (tổng {total_cost:.2f}) | {out}", flush=True)
@@ -278,6 +292,10 @@ def main():
             stop(f"vòng {k}: hết hạn mức ngày của Gemini (PerDay) - chưa đẩy vòng này")
         if n429 > a.max_429:
             stop(f"vòng {k}: {n429} lỗi 429 (> {a.max_429}) - chưa đẩy vòng này")
+        # đuôi danh sách chỉ còn phim không quét được: không có gì để đẩy -> không phải sự cố
+        if a.forever and n < a.size and not viewed and not c["bị gỡ"]:
+            print(f"=== Vòng {k}: không có phim nào quét được ({n} phim), không đẩy", flush=True)
+            continue
         if c["tổng"] and c["lỗi"] / c["tổng"] > a.max_error_rate:
             stop(f"vòng {k}: tỉ lệ lỗi {c['lỗi']}/{c['tổng']} > {a.max_error_rate:.0%} - không đẩy vòng này")
         if a.push:
