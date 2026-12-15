@@ -12,7 +12,8 @@
   trước khi đẩy; vẫn thiếu thì dừng, không đẩy. Nên đặt luôn BROWSER_TABS=1, BROWSER_GAP=4 trong .env.
 - Bỏ --id-div/--id-mod: quét mọi phim (có --hl thì chỉ lấy từ contents, không lấy movie-running).
 - Hết phim not_yet -> thoát mã 0; với --forever thì nghỉ --idle-hours giờ rồi lấy phim lại, lặp mãi.
-  Khi đó vòng cuối danh sách (ít hơn --size phim) không có phim nào để đẩy không bị tính là lỗi.
+  Khi đó vòng không có phim nào để đẩy, nếu ít hơn --size phim hoặc phần lớn không có tập miễn phí, không
+  bị tính là lỗi. Trước khi nghỉ có kiểm tra mẫu: phim từng quét được mà giờ cũng không lấy được tập -> DỪNG.
 Log từng bước: runs/loop_<stamp>_<k>_{fetch,run,push}.log
 """
 import argparse
@@ -203,6 +204,57 @@ def release_errors():
         db.close()
 
 
+CANARY = ("dramabox", "reelshort", "netshort")  # nền tảng luôn kiểm tra mẫu trước khi nghỉ
+CANARY_N = 4
+
+
+def n_episodes(url):
+    from rulecheck import resolvers
+    return len(resolvers.resolve(url, 10).episodes)
+
+
+def known_good(platform, n=CANARY_N):
+    """Link các phim quét thành công gần nhất của 1 nền tảng."""
+    db = sqlite3.connect(C.DB_PATH)
+    try:
+        return [u for (u,) in db.execute("SELECT url FROM rc_movie WHERE url LIKE ? ORDER BY updated_at DESC LIMIT ?",
+                                         (f"%{platform}%", n))]
+    finally:
+        db.close()
+
+
+def broken_platforms(wait=60):
+    """Kiểm tra mẫu (không soi, không đẩy): lấy lại danh sách tập của vài phim từng quét được.
+    Nền tảng nào KHÔNG lấy được tập ở mọi phim mẫu, cả khi thử lại sau `wait` giây -> coi là hỏng."""
+    bad = []
+    for pf in CANARY:
+        urls = known_good(pf)
+        if not urls:
+            print(f"Kiểm tra mẫu {pf}: chưa có phim nào từng quét được, bỏ qua", flush=True)
+            continue
+        for attempt in range(2):
+            ok = 0
+            for u in urls:
+                try:
+                    ok += n_episodes(u) > 0
+                except Exception as e:  # noqa: BLE001
+                    print(f"  mẫu lỗi {u[:90]}: {type(e).__name__}: {str(e)[:120]}", flush=True)
+            if ok or attempt:
+                break
+            time.sleep(wait)
+        print(f"Kiểm tra mẫu {pf}: {ok}/{len(urls)} phim lấy được tập", flush=True)
+        if not ok:
+            bad.append(pf)
+    return bad
+
+
+def check_canary(k):
+    bad = broken_platforms()
+    if bad:
+        stop(f"vòng {k}: phim từng quét được của {', '.join(bad)} giờ cũng không lấy được tập "
+             "- có thể trang đã đổi hoặc mất mạng, không nghỉ chờ")
+
+
 SMALL_ROUND = 20  # lượt ít phim hơn mức này không áp dụng --max-error-rate
 
 
@@ -252,6 +304,7 @@ def main():
             if not a.forever:
                 print(f"Vòng {k}: hết phim not_yet, xong.", flush=True)
                 return
+            check_canary(k)
             wake = time.strftime("%d/%m %H:%M", time.localtime(time.time() + a.idle_hours * 3600))
             print(f"--- Vòng {k}: {time.strftime('%d/%m %H:%M')} hết phim quét được, nghỉ {a.idle_hours:g} giờ, chạy lại lúc {wake}", flush=True)
             time.sleep(a.idle_hours * 3600)
@@ -295,9 +348,11 @@ def main():
             stop(f"vòng {k}: hết hạn mức ngày của Gemini (PerDay) - chưa đẩy vòng này")
         if n429 > a.max_429:
             stop(f"vòng {k}: {n429} lỗi 429 (> {a.max_429}) - chưa đẩy vòng này")
-        # đuôi danh sách chỉ còn phim không quét được: không có gì để đẩy -> không phải sự cố
-        if a.forever and n < a.size and not viewed and not c["bị gỡ"]:
+        # không có gì để đẩy và (đuôi danh sách, hoặc phần lớn phim không có tập miễn phí) -> hết phim, không phải
+        # sự cố; kiểm tra mẫu để chắc là code lấy tập không hỏng
+        if a.forever and not viewed and not c["bị gỡ"] and (n < a.size or c["không xem được"] > n / 2):
             print(f"=== Vòng {k}: không có phim nào quét được ({n} phim), không đẩy", flush=True)
+            check_canary(k)
             continue
         # lượt nhỏ (vd vài phim mới sau khi nghỉ): 1-2 phim lỗi đã quá 20% -> bỏ chốt này, phim lỗi vẫn không đẩy
         if n >= SMALL_ROUND and c["tổng"] and c["lỗi"] / c["tổng"] > a.max_error_rate:
