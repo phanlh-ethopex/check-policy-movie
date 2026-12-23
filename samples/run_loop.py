@@ -96,6 +96,12 @@ def count(path):
         return 0
 
 
+# lỗi "không xem được" (không đẩy, không tính vào tỉ lệ lỗi): không có tập miễn phí, video quá dài,
+# video YouTube khoá theo quốc gia (không cho xem ở Việt Nam; yt-dlp gợi ý dùng VPN/proxy)
+UNWATCHABLE = ("Không lấy được tập miễn phí", "BỎ QUA: video dài", "use a VPN or a proxy",
+               "not made this video available in your country")
+
+
 def summary(out, retried=()):
     """retried: phim đang thử lại lần cuối (đã lỗi ở lượt trước) -> lỗi lại thì tính "lỗi lại", không tính vào tỉ lệ lỗi."""
     c = {"risk": 0, "medium": 0, "safe": 0, "bị gỡ": 0, "không xem được": 0, "lỗi": 0, "tổng": 0, "lỗi lại": 0}
@@ -111,8 +117,8 @@ def summary(out, retried=()):
                 c["tổng"] -= 1
             elif st.startswith("error") and "DeadLinkError" in st:
                 c["bị gỡ"] += 1  # link chết / phim bị gỡ: vẫn đẩy là risk, không tính là lỗi
-            elif st.startswith("error") and ("Không lấy được tập miễn phí" in st or "BỎ QUA: video dài" in st):
-                c["không xem được"] += 1  # không có tập miễn phí / video quá dài: không đẩy, không tính là lỗi
+            elif st.startswith("error") and any(x in st for x in UNWATCHABLE):
+                c["không xem được"] += 1  # không có tập miễn phí / video quá dài / khoá vùng: không đẩy, không tính là lỗi
                 c["tổng"] -= 1
             elif st.startswith("error") and int(r["row"]) in retried:
                 c["lỗi lại"] += 1
