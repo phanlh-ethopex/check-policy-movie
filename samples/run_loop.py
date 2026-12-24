@@ -101,10 +101,13 @@ def count(path):
 UNWATCHABLE = ("Không lấy được tập miễn phí", "BỎ QUA: video dài", "use a VPN or a proxy",
                "not made this video available in your country")
 
+# link trong danh sách phim sai: lỗi dữ liệu, không đẩy, không tính vào tỉ lệ lỗi (cần sửa link trong hệ thống)
+BAD_LINK = ("không đúng dạng", "Không tìm thấy shortPlayId", "404 Client Error")
+
 
 def summary(out, retried=()):
     """retried: phim đang thử lại lần cuối (đã lỗi ở lượt trước) -> lỗi lại thì tính "lỗi lại", không tính vào tỉ lệ lỗi."""
-    c = {"risk": 0, "medium": 0, "safe": 0, "bị gỡ": 0, "không xem được": 0, "lỗi": 0, "tổng": 0, "lỗi lại": 0}
+    c = {"risk": 0, "medium": 0, "safe": 0, "bị gỡ": 0, "không xem được": 0, "link sai": 0, "lỗi": 0, "tổng": 0, "lỗi lại": 0}
     with open(out, encoding="utf-8-sig", newline="") as f:
         for r in csv.DictReader(f):
             if not r.get("row"):
@@ -119,6 +122,9 @@ def summary(out, retried=()):
                 c["bị gỡ"] += 1  # link chết / phim bị gỡ: vẫn đẩy là risk, không tính là lỗi
             elif st.startswith("error") and any(x in st for x in UNWATCHABLE):
                 c["không xem được"] += 1  # không có tập miễn phí / video quá dài / khoá vùng: không đẩy, không tính là lỗi
+                c["tổng"] -= 1
+            elif st.startswith("error") and any(x in st for x in BAD_LINK):
+                c["link sai"] += 1  # link trong danh sách sai (trang chủ, trang tìm kiếm, sai mẫu, 404): lỗi dữ liệu
                 c["tổng"] -= 1
             elif st.startswith("error") and int(r["row"]) in retried:
                 c["lỗi lại"] += 1
@@ -349,14 +355,14 @@ def main():
                    and "đủ số batch chạy cùng lúc" not in ln)
         mins = (time.time() - t0) / 60
         print(f"=== Vòng {k}: {mins:.1f} phút | risk {c['risk']} / medium {c['medium']} / safe {c['safe']} | "
-              f"bị gỡ {c['bị gỡ']} | không xem được {c['không xem được']} | lỗi {c['lỗi']}/{c['tổng']} (+{c['lỗi lại']} phim thử lại vẫn lỗi) | 429: {n429} | {cost:.3f} USD (tổng {total_cost:.2f}) | {out}", flush=True)
+              f"bị gỡ {c['bị gỡ']} | không xem được {c['không xem được']} | link sai {c['link sai']} | lỗi {c['lỗi']}/{c['tổng']} (+{c['lỗi lại']} phim thử lại vẫn lỗi) | 429: {n429} | {cost:.3f} USD (tổng {total_cost:.2f}) | {out}", flush=True)
         if "PerDay" in text:
             stop(f"vòng {k}: hết hạn mức ngày của Gemini (PerDay) - chưa đẩy vòng này")
         if n429 > a.max_429:
             stop(f"vòng {k}: {n429} lỗi 429 (> {a.max_429}) - chưa đẩy vòng này")
         # không có gì để đẩy và (đuôi danh sách, hoặc phần lớn phim không có tập miễn phí) -> hết phim, không phải
         # sự cố; kiểm tra mẫu để chắc là code lấy tập không hỏng
-        if a.forever and not viewed and not c["bị gỡ"] and (n < a.size or c["không xem được"] > n / 2):
+        if a.forever and not viewed and not c["bị gỡ"] and (n < a.size or c["không xem được"] + c["link sai"] > n / 2):
             print(f"=== Vòng {k}: không có phim nào quét được ({n} phim), không đẩy", flush=True)
             check_canary(k)
             continue
