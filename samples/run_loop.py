@@ -277,7 +277,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--id-div", type=int, help="chia việc nhiều máy; bỏ trống = mọi phim")
     ap.add_argument("--id-mod", type=int)
-    ap.add_argument("--hl", default="en")
+    ap.add_argument("--hl", default="en", help="en = chỉ tiếng Anh; !en = mọi ngôn ngữ trừ tiếng Anh (mới nhất trước)")
     ap.add_argument("--size", type=int, default=100)
     ap.add_argument("--max-rounds", type=int, default=0, help="0 = tới khi hết phim")
     ap.add_argument("--forever", action="store_true", help="hết phim thì nghỉ --idle-hours rồi chạy lại, lặp mãi")

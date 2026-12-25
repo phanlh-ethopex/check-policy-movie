@@ -58,8 +58,9 @@ def iter_contents(policy="not_yet", page_size=50, id_div=None, id_mod=None, hl=N
     id_div/id_mod: chỉ lấy content_id % id_div == id_mod (chia việc cho nhiều máy)."""
     page = 1
     extra = {"id_div": id_div, "id_mod": id_mod} if id_div else {}
-    if hl:
-        extra["hl"] = hl  # vd "en": chỉ phim tiếng Anh
+    excl = hl[1:].lower() if hl and hl.startswith("!") else None
+    if hl and not excl:
+        extra["hl"] = hl  # vd "en": chỉ phim tiếng Anh; "!en": mọi ngôn ngữ trừ tiếng Anh (lọc ở đây)
     while True:
         r = requests.get(f"{C.MULTI_API}/api/v2/contents", headers=_headers(), timeout=60,
                          params={"content_type_id": 1, "page": page, "page_size": page_size,
@@ -68,6 +69,8 @@ def iter_contents(policy="not_yet", page_size=50, id_div=None, id_mod=None, hl=N
         body = r.json()
         data = body.get("data") or []
         for d in data:
+            if excl and (d.get("locale") or "").lower().split("-")[0] == excl:
+                continue
             if d.get("policy_rate") == policy:
                 yield {"row": d.get("content_id"), "url": d.get("redirect_url"),
                        "title": (d.get("title") or "").strip(), "locale": d.get("locale", "")}
@@ -116,6 +119,10 @@ def fetch_candidates(limit, policy="not_yet", contents=True, skip_ids=(), scanne
             if len(out) >= limit:
                 break
             take(m, "running")
+    elif hl and hl.startswith("!"):  # không lấy từ movie-running, nhưng bỏ phim trùng (máy khác đang quét)
+        for m in fetch_movies(policy, 100000):
+            seen.add(m["row"])
+            skip["movie-running (loại trùng)"] += 1
     n_running = len(out)
     if contents and len(out) < limit:
         for m in iter_contents(policy, id_div=id_div, id_mod=id_mod, hl=hl):
