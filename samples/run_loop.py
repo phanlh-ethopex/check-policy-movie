@@ -341,7 +341,8 @@ def main():
         viewed = c["risk"] + c["medium"] + c["safe"] if c else 0
         if viewed:
             per = cost / viewed
-            if seen_cost and per > 1.5 * seen_cost / seen_films:
+            # lượt nhỏ (< SMALL_ROUND phim): vài phim nhiều tập là đủ vượt 1,5 lần, chỉ giữ chốt --max-cost
+            if n >= SMALL_ROUND and seen_cost and per > 1.5 * seen_cost / seen_films:
                 stop(f"vòng {k}: {per:.4f} USD/phim > 1,5 lần trung bình các vòng trước - không đẩy vòng này")
             seen_cost += cost
             seen_films += viewed
